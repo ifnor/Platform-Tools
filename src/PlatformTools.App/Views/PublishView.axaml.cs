@@ -86,6 +86,7 @@ public partial class PublishView : UserControl
                     break;
                 case "Export": await ExportAsync(owner, item); break;
                 case "Log": await ServiceDialogs.ShowLogAsync(owner, item); break;
+                case "Probe": await _manager.CheckOriginAsync(item); break;
                 case "Delete":
                     var message = item.Definition.IsQuick
                         ? LocalizationService.T($"删除“{item.Name}”？将停止服务并移除配置，临时地址会失效。", $"Delete '{item.Name}'? The service will stop, its temporary URL will expire, and its configuration will be removed.")

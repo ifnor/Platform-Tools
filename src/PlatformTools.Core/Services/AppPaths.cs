@@ -56,7 +56,7 @@ internal sealed class AppPaths
         info.Environment["TUNNEL_ORIGIN_CERT"] = Path.Combine(credentials, "cert.pem");
         info.Environment["CFDPATH"] = credentials;
         // Do not inherit external credential/config/log destinations.
-        foreach (var key in new[] { "TUNNEL_CRED_FILE", "TUNNEL_TOKEN", "TUNNEL_TOKEN_FILE", "TUNNEL_LOGFILE", "TUNNEL_LOGDIRECTORY", "TUNNEL_TRACE_OUTPUT", "TUNNEL_PIDFILE", "TUNNEL_CONFIG" })
+        foreach (var key in new[] { "TUNNEL_CRED_FILE", "TUNNEL_TOKEN", "TUNNEL_TOKEN_FILE", "TUNNEL_LOGFILE", "TUNNEL_LOGDIRECTORY", "TUNNEL_TRACE_OUTPUT", "TUNNEL_PIDFILE", "TUNNEL_CONFIG", "CLOUDFLARE_API_TOKEN" })
             info.Environment.Remove(key);
     }
 

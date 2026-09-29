@@ -15,6 +15,10 @@ public sealed class PublishedService(PublishedServiceDefinition definition) : IN
     public string PublicAddress { get; internal set; } = "";
     public string Error { get; internal set; } = "";
     public string Log { get; internal set; } = "";
+    public string OriginStatus { get; internal set; } = "";
+    public bool IsProbingOrigin { get; internal set; }
+    public bool CanProbeOrigin => !IsProbingOrigin && !IsDeleting && !Definition.DeletionPending;
+    public bool HasOriginStatus => OriginStatus.Length > 0;
     internal SemaphoreSlim Gate { get; } = new(1, 1);
     internal CancellationTokenSource? Cancellation { get; set; }
     internal IPublishedServiceRuntime? Runtime { get; set; }
@@ -46,6 +50,7 @@ public sealed class PublishedService(PublishedServiceDefinition definition) : IN
     {
         if (!CanShare) throw new InvalidOperationException("服务尚未就绪，暂时无法分享。");
         var protocol = Definition.Protocol is "http" or "https" ? "https" : Definition.Protocol;
-        return new ShareProfile(1, Name, protocol, PublicAddress, Definition.SuggestedPort, Definition.ProtectedAccess);
+        return new ShareProfile(1, Name, protocol, PublicAddress, Definition.SuggestedPort, Definition.ProtectedAccess)
+        { ClientPreset = Definition.ClientPreset };
     }
 }

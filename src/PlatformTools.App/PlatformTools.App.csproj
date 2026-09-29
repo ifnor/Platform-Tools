@@ -16,6 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../PlatformTools.Core/PlatformTools.Core.csproj" />
     <AvaloniaResource Include="../../assets/platform-tools.ico" Link="Assets/platform-tools.ico" />
     <InternalsVisibleTo Include="PlatformTools.Tests" />
     <PackageReference Include="Avalonia" Version="12.1.2" />

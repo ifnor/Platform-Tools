@@ -15,6 +15,21 @@ internal sealed class PublishedServiceManager
         new PublishedServiceStore(Path.Combine(AppPaths.Current.ConfigDirectory, "services.json")),
         () => new PublishedServiceRuntime(), action => Dispatcher.UIThread.Post(action)));
     public static PublishedServiceManager Current => Default.Value;
+    public async Task CheckOriginAsync(PublishedService item)
+    {
+        if (!Items.Contains(item) || !item.CanProbeOrigin) return;
+        var definition = item.Definition;
+        item.IsProbingOrigin = true;
+        item.OriginStatus = LocalizationService.T("正在检测源站 TCP 端口…", "Checking the origin TCP port…");
+        item.Notify();
+        try
+        {
+            var result = await OriginProbe.CheckAsync(definition.LocalAddress, definition.Protocol);
+            if (item.Definition == definition) item.OriginStatus = definition.LocalAddress + " · " + result;
+        }
+        catch (Exception ex) { item.OriginStatus = ex.Message; }
+        finally { item.IsProbingOrigin = false; item.Notify(); }
+    }
     private readonly PublishedServiceStore _store;
     private readonly Func<IPublishedServiceRuntime> _factory;
     private readonly Action<Action> _dispatch;
@@ -46,7 +61,7 @@ internal sealed class PublishedServiceManager
         definition = definition.NormalizeAndValidate(Items.Select(x => x.Definition));
         _store.Save(Items.Where(x => x != existing).Select(x => x.Definition).Append(definition));
         if (existing is null) { existing = new(definition); Items.Add(existing); }
-        else { existing.Definition = definition; existing.PublicAddress = ""; existing.Error = ""; existing.State = PublishedServiceState.Stopped; }
+        else { existing.Definition = definition; existing.PublicAddress = ""; existing.Error = ""; existing.OriginStatus = ""; existing.State = PublishedServiceState.Stopped; }
         Notify(existing);
         return existing;
     }

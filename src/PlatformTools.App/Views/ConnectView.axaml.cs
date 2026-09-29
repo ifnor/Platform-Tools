@@ -1,8 +1,8 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
 using Avalonia.Controls;
-using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -15,49 +15,115 @@ public partial class ConnectView : UserControl
 {
     private readonly ClientConnectionService _connection = new();
     private ShareProfile? _profile;
-    public ConnectView() { InitializeComponent(); _connection.LogReceived += (_, line) => Dispatcher.UIThread.Post(() => StatusText.Text = line); }
+    private bool _busy;
+    public bool HasActive => _busy || _connection.IsActive;
+    public ConnectView()
+    {
+        InitializeComponent();
+        _connection.Changed += (_, _) => Dispatcher.UIThread.Post(Refresh);
+    }
     private void Parse_Click(object? sender, RoutedEventArgs e) => ParseProfile(ShareCodeBox.Text);
 
     private async void Import_Click(object? sender, RoutedEventArgs e)
     {
-        var storage = TopLevel.GetTopLevel(this)?.StorageProvider; if (storage is null) return;
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "选择 Platform Tools 分享文件", AllowMultiple = false, FileTypeFilter = [new FilePickerFileType("Platform Tools 分享文件") { Patterns = ["*.ptlink"] }] });
-        if (files.Count == 0) return;
-        await using var stream = await files[0].OpenReadAsync(); using var reader = new StreamReader(stream);
-        var content = await reader.ReadToEndAsync(); ShareCodeBox.Text = content; ParseProfile(content);
+        if (HasActive) return;
+        try
+        {
+            var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
+            if (storage is null) return;
+            var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = LocalizationService.T("选择 Platform Tools 分享文件", "Choose a Platform Tools share file"), AllowMultiple = false,
+                FileTypeFilter = [new FilePickerFileType("Platform Tools") { Patterns = ["*.ptlink"] }]
+            });
+            if (files.Count == 0) return;
+            await using var stream = await files[0].OpenReadAsync();
+            ParseProfile(await ShareProfile.ReadFileContentAsync(stream));
+        }
+        catch (Exception ex) { NoticeText.Text = ex.Message; }
     }
 
     public async Task LoadProfileFileAsync(string path)
     {
-        try { var content = await File.ReadAllTextAsync(path); ShareCodeBox.Text = content; ParseProfile(content); }
-        catch (Exception ex) { StatusText.Text = "无法打开分享文件：" + ex.Message; }
+        if (HasActive) { NoticeText.Text = LocalizationService.T("请先断开当前连接，再导入其他资料。", "Disconnect the current session before importing another profile."); return; }
+        try { await using var stream = File.OpenRead(path); ParseProfile(await ShareProfile.ReadFileContentAsync(stream)); }
+        catch (Exception ex) { NoticeText.Text = ex.Message; }
     }
 
     private async void Connect_Click(object? sender, RoutedEventArgs e)
     {
-        if (_profile is null) return;
+        if (_profile is null || HasActive) return;
+        var profile = _profile;
+        var port = Details.LocalPort;
+        _busy = true; NoticeText.Text = ""; Refresh();
         try
         {
-            var port = (int)(LocalPortBox.Value ?? _profile.SuggestedLocalPort); await _connection.ConnectAsync(_profile, port);
-            var opensBrowser = _profile.Protocol is "http" or "https";
-            ConnectButton.IsEnabled = opensBrowser; DisconnectButton.IsEnabled = !opensBrowser;
-            StatusText.Text = opensBrowser ? "已在浏览器中打开服务。" : "连接已启动。本地应用现在可以连接到所示端口。"; UpdateHint(port);
-            AppSettingsService.Current.AddRecent(new RecentService(_profile.Name, _profile.Protocol.ToUpperInvariant(), _profile.Hostname, DateTimeOffset.UtcNow));
-            if (_profile.Protocol == "rdp" && OperatingSystem.IsWindows()) { var info = new System.Diagnostics.ProcessStartInfo("mstsc.exe") { UseShellExecute = true }; info.ArgumentList.Add($"/v:localhost:{port}"); System.Diagnostics.Process.Start(info); }
+            await _connection.ConnectAsync(profile, port);
+            if (ServiceProtocols.IsWeb(profile.Protocol)) NoticeText.Text = LocalizationService.T("已在浏览器中打开服务。", "Opened the service in your browser.");
+            else if (profile.Protocol == "rdp" && OperatingSystem.IsWindows()) OpenRemoteDesktop();
+            try { AppSettingsService.Current.AddRecent(new RecentService(profile.Name, profile.Protocol.ToUpperInvariant(), profile.Hostname, DateTimeOffset.UtcNow)); }
+            catch (Exception ex) { NoticeText.Text = LocalizationService.T("无法保存最近记录：", "Could not save recent history: ") + ex.Message; }
         }
-        catch (Exception ex) { StatusText.Text = "连接失败：" + ex.Message; }
+        catch (OperationCanceledException) { NoticeText.Text = LocalizationService.T("连接已取消。", "Connection cancelled."); }
+        catch (Exception ex) { NoticeText.Text = ex.Message; }
+        finally { _busy = false; Refresh(); }
     }
 
-    private async void Disconnect_Click(object? sender, RoutedEventArgs e) { await _connection.StopAsync(); ConnectButton.IsEnabled = true; DisconnectButton.IsEnabled = false; StatusText.Text = "连接已断开。"; }
-    private async void CopyCommand_Click(object? sender, RoutedEventArgs e) { if (_profile is not null && TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard) await clipboard.SetTextAsync(GetConnectionHint((int)(LocalPortBox.Value ?? _profile.SuggestedLocalPort))); }
+    private async void Disconnect_Click(object? sender, RoutedEventArgs e)
+    {
+        try { await StopAllAsync(); NoticeText.Text = ""; }
+        catch (Exception ex) { NoticeText.Text = ex.Message; }
+    }
 
     private void ParseProfile(string? value)
     {
-        try { _profile = ShareProfile.Parse(value ?? ""); ProfileNameText.Text = _profile.Name; ProfileDetailsText.Text = $"{_profile.Protocol.ToUpperInvariant()} · {_profile.Hostname}"; LocalPortBox.Value = _profile.SuggestedLocalPort; UpdateHint(_profile.SuggestedLocalPort); ProfileCard.IsVisible = true; StatusText.Text = _profile.RequiresAccess ? "连接时将打开浏览器进行 Cloudflare 身份验证。" : "分享资料有效，可以连接。"; }
-        catch (Exception ex) { _profile = null; ProfileCard.IsVisible = false; StatusText.Text = "无法识别分享码：" + ex.Message; }
+        if (HasActive) { NoticeText.Text = LocalizationService.T("请先断开当前连接，再导入其他资料。", "Disconnect the current session before importing another profile."); return; }
+        try
+        {
+            var profile = ShareProfile.Parse(value ?? "");
+            _profile = profile; ShareCodeBox.Text = value;
+            Details.Load(profile); ProfileCard.IsVisible = true;
+            NoticeText.Text = LocalizationService.T("分享资料有效，可以连接。", "The share profile is valid. You can connect.");
+            Refresh();
+        }
+        catch (Exception ex)
+        {
+            // Keep the previous profile and its disconnect controls intact.
+            NoticeText.Text = LocalizationService.T("无法识别分享资料：", "Invalid share profile: ") + ex.Message;
+        }
     }
 
-    private void UpdateHint(int port) => ConnectionHintText.Text = GetConnectionHint(port);
-    private string GetConnectionHint(int port) => _profile?.Protocol switch { "ssh" => $"ssh -p {port} 用户名@localhost", "rdp" => $"localhost:{port}", "smb" => $"SMB 本地代理：localhost:{port}", "tcp" => $"localhost:{port}", _ => _profile?.Hostname ?? string.Empty };
-    public Task StopAllAsync() => _connection.StopAsync();
+    public void Refresh()
+    {
+        var active = HasActive;
+        ImportPanel.IsEnabled = !active;
+        ConnectButton.IsEnabled = _profile is not null && !active;
+        DisconnectButton.IsEnabled = _connection.IsActive && _connection.State != ClientConnectionState.Stopping;
+        Details.SetSession(active, _connection.IsActive ? _connection.LocalPort : Details.LocalPort);
+        OpenRdpButton.IsVisible = _profile?.Protocol == "rdp" && OperatingSystem.IsWindows();
+        OpenRdpButton.IsEnabled = _connection.State == ClientConnectionState.Ready;
+        var sessionState = Equals(_profile, _connection.Profile) ? _connection.State : ClientConnectionState.Stopped;
+        LogBox.Text = Equals(_profile, _connection.Profile) ? _connection.Log : "";
+        StatusText.Text = sessionState switch
+        {
+            ClientConnectionState.Starting => LocalizationService.T("正在启动本地代理…", "Starting the local proxy…"),
+            ClientConnectionState.Ready => LocalizationService.T("本地代理已就绪；请在业务客户端连接并完成认证。", "Local proxy ready. Connect and authenticate in your application."),
+            ClientConnectionState.Stopping => LocalizationService.T("正在停止本地代理…", "Stopping the local proxy…"),
+            ClientConnectionState.Failed => _connection.Error,
+            _ => LocalizationService.T("未连接", "Disconnected")
+        };
+    }
+    private void OpenRdp_Click(object? sender, RoutedEventArgs e) => OpenRemoteDesktop();
+    private void OpenRemoteDesktop()
+    {
+        if (_connection.State != ClientConnectionState.Ready || !OperatingSystem.IsWindows()) return;
+        try
+        {
+            var info = new ProcessStartInfo("mstsc.exe") { UseShellExecute = true };
+            info.ArgumentList.Add($"/v:{ConnectionInstructions.Endpoint(_connection.LocalPort)}");
+            Process.Start(info);
+        }
+        catch (Exception ex) { NoticeText.Text = LocalizationService.T("代理仍可使用，但无法打开远程桌面：", "The proxy is available, but Remote Desktop could not open: ") + ex.Message; }
+    }
+    public async Task StopAllAsync() { await _connection.StopAsync(); Refresh(); }
 }

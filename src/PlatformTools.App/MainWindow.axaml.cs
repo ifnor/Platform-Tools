@@ -24,7 +24,7 @@ public partial class MainWindow : Window
         _home.PublishRequested += (_, _) => Navigate(_publish, PublishButton);
         _home.ConnectRequested += (_, _) => Navigate(_connect, ConnectButton);
         _publish.SettingsRequested += (_, _) => Navigate(_settings, SettingsButton);
-        _settings.LanguageChanged += (_, english) => { LocalizationService.SetLanguage(english, this, _home, _publish, _connect, _settings); PublishedServiceManager.Current.RefreshLabels(); RenderAccountState(); };
+        _settings.LanguageChanged += (_, english) => { LocalizationService.SetLanguage(english, this, _home, _publish, _connect, _settings); PublishedServiceManager.Current.RefreshLabels(); _connect.Refresh(); RenderAccountState(); };
         var saved = AppSettingsService.Current.Settings;
         var useEnglish = saved.Language == "en" || (saved.Language == "system" && !System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", System.StringComparison.OrdinalIgnoreCase));
         LocalizationService.SetLanguage(useEnglish, this, _home, _publish, _connect, _settings);
@@ -32,25 +32,24 @@ public partial class MainWindow : Window
         CloudflareAccountService.Current.Changed += AccountChanged;
         Closing += ConfirmClosing;
         RenderAccountState();
-        Closed += async (_, _) =>
+        Closed += (_, _) =>
         {
             CloudflareAccountService.Current.Changed -= AccountChanged;
             CloudflareAccountService.Current.Cancel();
-            await _publish.StopAllAsync(); await _connect.StopAllAsync();
         };
         Opened += async (_, _) => await CloudflareAccountService.Current.RefreshAsync();
     }
 
     private async void ConfirmClosing(object? sender, WindowClosingEventArgs e)
     {
-        if (_allowClose || !PublishedServiceManager.Current.HasActive) return;
+        if (_allowClose) return;
         e.Cancel = true;
         if (_confirmingClose) return;
         _confirmingClose = true;
         try
         {
-            if (!await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("退出程序", "Exit application"),
-                LocalizationService.T("仍有服务正在运行或启动。退出会停止所有发布服务，是否继续？", "Services are still running or starting. Exiting will stop all published services. Continue?"),
+            if ((PublishedServiceManager.Current.HasActive || _connect.HasActive) && !await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("退出程序", "Exit application"),
+                LocalizationService.T("仍有发布服务或客户端连接正在运行。退出会停止这些连接，是否继续？", "Published services or client connections are active. Exiting will stop them. Continue?"),
                 LocalizationService.T("退出并停止", "Stop and exit"))) return;
             IsEnabled = false;
             await _publish.StopAllAsync();
@@ -60,6 +59,7 @@ public partial class MainWindow : Window
         }
         catch (System.Exception ex)
         {
+            PublishedServiceManager.Current.CancelShutdown();
             IsEnabled = true;
             await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("停止失败", "Could not stop services"), ex.Message, LocalizationService.T("确定", "OK"));
         }
@@ -104,6 +104,7 @@ public partial class MainWindow : Window
     {
         PageHost.Content = page;
         LocalizationService.Apply(page);
+        if (ReferenceEquals(page, _connect)) _connect.Refresh();
         foreach (var button in new[] { HomeButton, PublishButton, ConnectButton, SettingsButton }) button.Classes.Remove("active");
         active.Classes.Add("active");
     }

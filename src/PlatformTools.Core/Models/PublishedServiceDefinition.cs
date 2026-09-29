@@ -17,6 +17,7 @@ public sealed record PublishedServiceDefinition
     public string TunnelName { get; init; } = "";
     public string Hostname { get; init; } = "";
     public int SuggestedPort { get; init; } = 8080;
+    public string? ClientPreset { get; init; }
     public bool ProtectedAccess { get; init; }
     public string AccountId { get; init; } = "";
     public string[] AllowedEmails { get; init; } = [];
@@ -34,8 +35,10 @@ public sealed record PublishedServiceDefinition
         };
         if (Id == Guid.Empty) throw new ArgumentException("服务 ID 无效。");
         if (normalized.Name.Length is < 1 or > 100) throw new ArgumentException("服务名称需要 1–100 个字符。");
-        if (Protocol is not ("http" or "https" or "ssh" or "rdp" or "tcp" or "smb") || normalized.LocalAddress.Length == 0)
+        if (ServiceProtocols.Find(Protocol) is null || normalized.LocalAddress.Length == 0)
             throw new ArgumentException("请输入有效的协议和本地服务地址。");
+        if (!string.IsNullOrEmpty(ClientPreset) && (Protocol != "tcp" || ServiceProtocols.FindPreset(ClientPreset) is null))
+            throw new ArgumentException("TCP 预设无效 / Invalid TCP preset.");
         if (SuggestedPort is < 1 or > 65535) throw new ArgumentException("连接端口需要在 1–65535 之间。");
         if (IsQuick)
         {

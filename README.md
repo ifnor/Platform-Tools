@@ -2,6 +2,17 @@
 
 Platform Tools is a beginner-friendly, cross-platform desktop interface for Cloudflare Tunnel. It publishes local web, SSH, RDP, SMB, database, and custom TCP services without requiring users to learn `cloudflared` commands.
 
+A separate Linux **CLI** supports publishing and connecting on servers without a desktop. It shares the protocol and process engine with the GUI, supports existing `.ptlink` files, and ships as `PlatformTools-CLI-<version>-linux-<architecture>-portable.tar.gz`. See [CLI commands and Linux setup](docs/CLI.md).
+
+```bash
+./platform-tools publish --url http://localhost:8080 --export web.ptlink
+./platform-tools login
+./platform-tools publish --url ssh://localhost:22 --hostname ssh.example.com --tunnel my-ssh --export ssh.ptlink
+./platform-tools connect --file ssh.ptlink --user alice --port 2222
+```
+
+Publishing and non-web connections stay in the foreground. Use another terminal for the SSH command shown by the CLI; Ctrl+C stops the proxy. GUI and CLI run independently.
+
 ## What users can do
 
 - Create a temporary `trycloudflare.com` URL without signing in (HTTP/HTTPS only).
@@ -21,6 +32,27 @@ Platform Tools is a beginner-friendly, cross-platform desktop interface for Clou
 5. Save the generated `.ptlink` file when another computer needs the Platform Tools connector.
 
 Non-HTTP services are not ordinary publicly exposed ports. Cloudflare requires `cloudflared` on the connecting computer. Platform Tools includes and controls it automatically. RDP opens Microsoft Remote Desktop on Windows; SSH and database modes display the local command/address to use.
+
+### Connecting SSH, RDP, SMB and TCP services
+
+Import a `.ptlink` file or share code, choose a local port, and select **Connect**. The connector binds only to `127.0.0.1`. It reports **Local proxy ready** after verifying that the listening socket belongs to its own cloudflared process, without opening a test connection that could trigger Access authentication. Startup can be cancelled and times out after 20 seconds. Unexpected process exits restore the connection controls and retain a bounded, redacted runtime log. Readiness confirms the local listener, not remote authentication or application availability.
+
+The connector currently manages one client session. Disconnect before importing another profile or changing its port. A failed import keeps the previous profile available. Closing the app waits for client proxies as well as published tunnels to stop.
+
+| Service | Local connection workflow |
+|---|---|
+| SSH | Default suggested port: 2222. Enter your SSH username to copy a command. A stable `HostKeyAlias` keeps host keys separate per remote hostname; verify the fingerprint on first use. SSH keys/passwords remain in your SSH client. |
+| RDP | Default suggested port: 13389. On Windows, Remote Desktop opens after the proxy is ready and can be opened again without restarting the proxy. On macOS/Linux, enter the displayed address in an installed RDP client. |
+| SMB | Enter the share name. Windows defaults to local port 445 and displays a UNC path; if that port is occupied, use a client supporting custom ports or configure WARP private access separately. The app does not disable Windows file sharing. Other platforms display an SMB URL with the chosen port; client support and mounting permissions vary. |
+| Database / TCP | Choose MySQL, PostgreSQL, Redis, SQL Server or generic TCP when publishing. Presets set origin/client port defaults and provide client command examples. Replace example username/database placeholders and configure credentials and TLS in the database client. |
+
+Origin and client ports are independent. **Choose an available port** provides a suggestion; binding is checked again during startup. SMB clients that cannot select a custom port still require their supported port. Source-side **Check origin port**, available in the editor and service card, performs a three-second TCP reachability check and does not claim application authentication succeeded. Named-tunnel ingress is validated by cloudflared before DNS routing.
+
+Access authentication may begin when the local application connects; a valid cached session can avoid another browser prompt. Application authentication (SSH, database, SMB or Windows login) is still required. For database TLS, a loopback connection can require a separate remote certificate hostname setting; do not disable certificate verification to work around it. Network interruptions can end active sessions; reconnect in the application. UDP and protocols needing additional dynamic ports are outside this TCP proxy workflow.
+
+Share format remains version 1. The optional `ClientPreset` field contains only a database preset identifier; older clients can continue using the generic TCP endpoint. Imports are limited to 16 KiB of text. Usernames entered on the connection page, passwords, keys and Access tokens are not exported.
+
+Windows local-proxy lifecycle and ingress validation have been exercised with cloudflared 2026.9.1. Remote protocol operations, real Access policies, and macOS/Linux client compatibility still require environment-specific validation; see [the implementation checklist](todo.md) and [validation record](docs/NON_HTTP_VALIDATION.md).
 
 ## Multiple published services
 
@@ -60,6 +92,7 @@ On macOS and Linux, the app downloads and verifies the DMG or AppImage and opens
 | Windows | x64, ARM64 app | Setup EXE, portable ZIP |
 | macOS | Intel, Apple Silicon | `.app`, DMG, portable tar.gz |
 | Linux | x64, ARM64 | AppImage, DEB, portable tar.gz |
+| Linux CLI | x64, ARM64 | Self-contained CLI portable tar.gz |
 
 Cloudflare does not currently publish a native Windows ARM64 `cloudflared`; the Windows ARM64 package therefore uses Cloudflare's official x64 binary through Windows 11's x64 emulation.
 

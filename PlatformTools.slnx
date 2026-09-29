@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/PlatformTools.App/PlatformTools.App.csproj" />
+    <Project Path="src/PlatformTools.Core/PlatformTools.Core.csproj" />
+    <Project Path="src/PlatformTools.Cli/PlatformTools.Cli.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/PlatformTools.Tests/PlatformTools.Tests.csproj" />

@@ -1,7 +1,9 @@
 using System;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using System.Linq;
 using PlatformTools.App.Models;
+using PlatformTools.App.Services;
 
 namespace PlatformTools.App.Controls;
 
@@ -11,7 +13,7 @@ public partial class ServiceEditor : UserControl
     private bool _loading;
     public event EventHandler<bool>? SaveRequested;
     public event EventHandler? CancelRequested;
-    public ServiceEditor() { InitializeComponent(); }
+    public ServiceEditor() { InitializeComponent(); TcpPresetBox.ItemsSource = ServiceProtocols.TcpPresets.Select(p => p.Name).ToArray(); }
     public void Load(PublishedServiceDefinition? definition)
     {
         _loading = true;
@@ -26,6 +28,7 @@ public partial class ServiceEditor : UserControl
         AccountIdBox.Text = _definition.AccountId;
         AllowedEmailsBox.Text = string.Join(", ", _definition.AllowedEmails);
         SuggestedPortBox.Value = _definition.SuggestedPort;
+        TcpPresetBox.SelectedIndex = Math.Max(0, ServiceProtocols.TcpPresets.ToList().FindIndex(p => p.Id == (_definition.ClientPreset ?? "")));
         _loading = false;
         UpdateVisibility();
     }
@@ -36,7 +39,8 @@ public partial class ServiceEditor : UserControl
         IsQuick = QuickMode.IsChecked == true, TunnelName = TunnelNameBox.Text ?? "", Hostname = HostnameBox.Text ?? "",
         ProtectedAccess = AccessModeBox.SelectedIndex == 1, AccountId = AccountIdBox.Text ?? "",
         AllowedEmails = (AllowedEmailsBox.Text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
-        SuggestedPort = (int)(SuggestedPortBox.Value ?? 8080)
+        SuggestedPort = (int)(SuggestedPortBox.Value ?? 8080),
+        ClientPreset = ProtocolBox.SelectedIndex == 3 && TcpPresetBox.SelectedIndex > 0 ? ServiceProtocols.TcpPresets[TcpPresetBox.SelectedIndex].Id : null
     };
     public void ShowError(string message) => ErrorText.Text = message;
     private void Save_Click(object? sender, RoutedEventArgs e) => SaveRequested?.Invoke(this, false);
@@ -47,8 +51,10 @@ public partial class ServiceEditor : UserControl
     private void Protocol_Changed(object? sender, SelectionChangedEventArgs e)
     {
         if (_loading || LocalUrlBox is null || SuggestedPortBox is null) return;
-        var (address, port) = ProtocolBox.SelectedIndex switch { 1 => ("ssh://localhost:22", 22), 2 => ("rdp://localhost:3389", 3389), 3 => ("tcp://localhost:3306", 3306), 4 => ("smb://localhost:445", 445), _ => ("http://localhost:8080", 8080) };
-        LocalUrlBox.Text = address; SuggestedPortBox.Value = port;
+        var protocol = ServiceProtocols.Find(ProtocolBox.SelectedIndex switch { 1 => "ssh", 2 => "rdp", 3 => "tcp", 4 => "smb", _ => "http" })!;
+        LocalUrlBox.Text = protocol.DefaultAddress; SuggestedPortBox.Value = protocol.ClientPort;
+        TcpPresetBox.SelectedIndex = 0;
+        OriginStatusText.Text = "";
         if (ProtocolBox.SelectedIndex > 0) NamedMode.IsChecked = true;
         UpdateVisibility();
     }
@@ -59,5 +65,22 @@ public partial class ServiceEditor : UserControl
         NamedOptions.IsVisible = NamedMode.IsChecked == true;
         QuickHint.IsVisible = !NamedOptions.IsVisible;
         AccessOptions.IsVisible = AccessModeBox.SelectedIndex == 1;
+        TcpOptions.IsVisible = ProtocolBox.SelectedIndex == 3;
+        ProtocolHintText.Text = ProtocolBox.SelectedIndex > 0 ? LocalizationService.T("连接端需要 Platform Tools 或 cloudflared；此域名不是可直连的公网端口。建议连接端口与源站端口相互独立。", "The connecting computer needs Platform Tools or cloudflared; this hostname is not a directly exposed public port. Client and origin ports are independent.") : "";
+    }
+    private void Preset_Changed(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || ProtocolBox.SelectedIndex != 3 || TcpPresetBox.SelectedIndex < 0) return;
+        var preset = ServiceProtocols.TcpPresets[TcpPresetBox.SelectedIndex];
+        LocalUrlBox.Text = $"tcp://localhost:{preset.OriginPort}"; SuggestedPortBox.Value = preset.ClientPort;
+    }
+    private async void CheckOrigin_Click(object? sender, RoutedEventArgs e)
+    {
+        var definition = Read();
+        CheckOriginButton.IsEnabled = false;
+        OriginStatusText.Text = LocalizationService.T("正在检测源站 TCP 端口…", "Checking the origin TCP port…");
+        try { OriginStatusText.Text = definition.LocalAddress + " · " + await OriginProbe.CheckAsync(definition.LocalAddress, definition.Protocol); }
+        catch (Exception ex) { OriginStatusText.Text = ex.Message; }
+        finally { CheckOriginButton.IsEnabled = true; }
     }
 }

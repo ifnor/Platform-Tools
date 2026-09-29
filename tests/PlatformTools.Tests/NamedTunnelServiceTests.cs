@@ -4,6 +4,16 @@ namespace PlatformTools.Tests;
 
 public sealed class NamedTunnelServiceTests : IDisposable
 {
+    [Theory]
+    [InlineData("ssh", 22)] [InlineData("rdp", 3389)] [InlineData("smb", 445)] [InlineData("tcp", 5432)]
+    public void Ingress_PreservesProtocolAndExplicitPort(string protocol, int port)
+    {
+        var config = NamedTunnelService.BuildConfig(TunnelId, "C:/tools/it's/credentials.json", "service.example.com", $"{protocol}://localhost:{port}");
+        Assert.Contains($"service: '{protocol}://localhost:{port}'", config);
+        Assert.Contains("credentials-file: 'C:/tools/it''s/credentials.json'", config);
+        Assert.EndsWith("  - service: http_status:404\n", config);
+    }
+
     private const string TunnelId = "11111111-2222-3333-4444-555555555555";
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
 

@@ -13,6 +13,7 @@ def verify(version, directory):
         expected.add(f'PlatformTools-{version}-{rid}-portable.zip')
     expected.add(f'PlatformTools-{version}-win-x64-Setup.exe')
     for rid in ('linux-x64', 'linux-arm64'):
+        expected.add(f'PlatformTools-CLI-{version}-{rid}-portable.tar.gz')
         for suffix in ('-portable.tar.gz', '.deb', '.AppImage'):
             expected.add(f'PlatformTools-{version}-{rid}{suffix}')
     for rid in ('osx-x64', 'osx-arm64'):
@@ -41,7 +42,7 @@ def verify(version, directory):
                 if any(p.lower() in ('config', '.cloudflared', '..') for p in parts) or entry.lower().endswith('.pem'):
                     raise ValueError(f'Runtime data in {name}: {entry}')
             normalized = {e.replace('\\', '/').removeprefix('./') for e in entries}
-            exe = 'PlatformTools.exe' if name.endswith('.zip') else 'PlatformTools'
+            exe = 'platform-tools' if name.startswith('PlatformTools-CLI-') else ('PlatformTools.exe' if name.endswith('.zip') else 'PlatformTools')
             cloudflared = 'tools/cloudflared.exe' if name.endswith('.zip') else 'tools/cloudflared'
             if not {exe, cloudflared} <= normalized:
                 raise ValueError(f'Missing executable in {name}')

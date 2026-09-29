@@ -21,7 +21,7 @@ internal sealed class CloudflareCommandThrottle
             try { return await command(); }
             catch (InvalidOperationException ex) when (IsRateLimited(ex.Message))
             {
-                throw new CloudflareRateLimitException(LocalizationService.T(
+                throw new CloudflareRateLimitException(RuntimeText.T(
                     "Cloudflare 管理接口返回限流（429）。可手动重试；配置和凭据已保留，无需重新登录。",
                     "Cloudflare management API returned a rate limit (429). You can retry manually. Configuration and credentials are preserved; no new login is needed."));
             }

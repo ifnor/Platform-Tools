@@ -13,7 +13,7 @@ namespace PlatformTools.App.Services;
 public sealed class CloudflaredManager(HttpClient? client = null)
 {
     private readonly HttpClient _http = client ?? CreateClient();
-    public string ExecutablePath => Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "cloudflared.exe" : "cloudflared");
+    public string ExecutablePath => CloudflaredExecutable.Path;
 
     public async Task<string> GetInstalledVersionAsync()
     {

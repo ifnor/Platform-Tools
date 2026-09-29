@@ -10,6 +10,8 @@ public static class LocalizationService
 {
     private static readonly Dictionary<string, string> ZhToEn = new(StringComparer.Ordinal)
     {
+        ["选择可用端口"]="Choose an available port", ["SSH 用户名"]="SSH username", ["SMB 共享名称"]="SMB share name",
+        ["打开远程桌面"]="Open Remote Desktop", ["TCP 预设"]="TCP preset", ["检测源站端口"]="Check origin port",
         ["软件更新"]="Application updates", ["版本说明"]="Release notes", ["检查软件更新"]="Check app updates", ["下载并重启更新"]="Download and restart",
         ["打开发布页"]="Open releases", ["下载安装包"]="Download package", ["私有仓库访问（可选）"]="Private repository access (optional)",
         ["更新来源：ifnor/Platform-Tools · GitHub Releases"]="Source: ifnor/Platform-Tools · GitHub Releases",
@@ -51,12 +53,12 @@ public static class LocalizationService
     private static readonly Dictionary<string, string> EnToZh = ZhToEn
         .GroupBy(x => x.Value, StringComparer.Ordinal)
         .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
-    public static bool IsEnglish { get; private set; }
-    public static string T(string chinese, string english) => IsEnglish ? english : chinese;
+    public static bool IsEnglish => RuntimeText.IsEnglish;
+    public static string T(string chinese, string english) => RuntimeText.T(chinese, english);
 
     public static void SetLanguage(bool english, params Control[] roots)
     {
-        IsEnglish = english;
+        RuntimeText.IsEnglish = english;
         foreach (var root in roots) Apply(root);
     }
 
@@ -72,6 +74,7 @@ public static class LocalizationService
             }
             if (control is TextBlock text && text.Text is { } t && map.TryGetValue(t, out var translated)) text.Text = translated;
             if (control is ContentControl content && content.Content is string c && map.TryGetValue(c, out var translatedContent)) content.Content = translatedContent;
+            if (control is Expander expander && expander.Header is string h && map.TryGetValue(h, out var translatedHeader)) expander.Header = translatedHeader;
             if (control is TextBox box && box.PlaceholderText is { } p && map.TryGetValue(p, out var translatedPlaceholder)) box.PlaceholderText = translatedPlaceholder;
         }
     }

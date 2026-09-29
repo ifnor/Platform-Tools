@@ -4,6 +4,51 @@ namespace PlatformTools.Tests;
 
 public sealed class ShareProfileTests
 {
+    [Theory]
+    [InlineData("http", "http://web.example.com")]
+    [InlineData("https", "https://web.example.com")]
+    [InlineData("ssh", "ssh.example.com")]
+    [InlineData("rdp", "rdp.example.com")]
+    [InlineData("smb", "smb.example.com")]
+    [InlineData("tcp", "tcp.example.com")]
+    public void SupportedProfiles_RoundTrip(string protocol, string hostname)
+    {
+        var profile = new ShareProfile(1, "demo", protocol, hostname, 12345, true);
+        Assert.Equal(profile, ShareProfile.Parse(profile.ToShareCode()));
+    }
+
+    [Fact]
+    public void ImportedUnknownCredentialFields_AreNotExported()
+    {
+        var profile = ShareProfile.Parse("""{"Version":1,"Name":"demo","Protocol":"tcp","Hostname":"db.example.com","SuggestedLocalPort":3306,"RequiresAccess":true,"Password":"password-secret","ApiToken":"token-secret","TunnelSecret":"tunnel-secret"}""");
+        var serialized = System.Text.Json.JsonSerializer.Serialize(profile);
+        Assert.DoesNotContain("secret", serialized, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Password", serialized);
+    }
+
+    [Fact]
+    public void OptionalPreset_RoundTrips_AndOldPayloadsStillLoad()
+    {
+        var profile = new ShareProfile(1, "db", "tcp", "db.example.com", 15432, true) { ClientPreset = "postgresql" };
+        Assert.Equal(profile, ShareProfile.Parse(profile.ToShareCode()));
+        Assert.Null(ShareProfile.Parse(new ShareProfile(1, "old", "tcp", "db.example.com", 3306, false).ToShareCode()).ClientPreset);
+    }
+
+    [Theory]
+    [InlineData("ssh", "127.0.0.1", null)]
+    [InlineData("ssh", "example.com:22", null)]
+    [InlineData("tcp", "db.example.com", "unknown")]
+    [InlineData("ssh", "ssh.example.com", "mysql")]
+    [InlineData("http", "http://user:password@example.com", null)]
+    public void UnsafeHostOrPreset_IsRejected(string protocol, string host, string? preset)
+    {
+        var profile = new ShareProfile(1, "test", protocol, host, 1234, false) { ClientPreset = preset };
+        Assert.Throws<FormatException>(() => ShareProfile.Parse(profile.ToShareCode()));
+    }
+
+    [Fact]
+    public void OversizedInput_IsRejectedBeforeDecoding() => Assert.Throws<FormatException>(() => ShareProfile.Parse(new string('a', ShareProfile.MaxInputLength + 1)));
+
     [Fact]
     public void ShareCode_RoundTripsAllConnectionFields()
     {

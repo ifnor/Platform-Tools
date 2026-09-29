@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PlatformTools.App\PlatformTools.App.csproj" />
+    <ProjectReference Include="..\..\src\PlatformTools.Cli\PlatformTools.Cli.csproj" />
   </ItemGroup>
 
 </Project>

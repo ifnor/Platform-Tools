@@ -77,8 +77,7 @@ public sealed class CloudflaredService : IAsyncDisposable
 
     private static string ResolveExecutable()
     {
-        var name = OperatingSystem.IsWindows() ? "cloudflared.exe" : "cloudflared";
-        return Path.Combine(AppContext.BaseDirectory, "tools", name);
+        return CloudflaredExecutable.Path;
     }
 
     public async ValueTask DisposeAsync() => await StopAsync();

@@ -99,6 +99,12 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
       - run: bash scripts/package-unix.sh "$VERSION" "$RID"
+      - if: startsWith(matrix.rid, 'linux-')
+        run: |
+          CLOUDFLARED_BINARY="$PWD/artifacts/PlatformTools-$VERSION-$RID/tools/cloudflared" bash scripts/package-cli.sh "$VERSION" "$RID"
+          mkdir -p artifacts/cli-smoke
+          tar -xzf "artifacts/PlatformTools-CLI-$VERSION-$RID-portable.tar.gz" -C artifacts/cli-smoke
+          python3 scripts/test-cli-smoke.py artifacts/cli-smoke/platform-tools
       - uses: actions/upload-artifact@v4
         with:
           name: PlatformTools-${{ matrix.rid }}

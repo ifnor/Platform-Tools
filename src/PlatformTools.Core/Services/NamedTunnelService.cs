@@ -35,6 +35,7 @@ public sealed class NamedTunnelService : IAsyncDisposable
             AppPaths.Current.CredentialsDirectory,
             arguments => RunCommandAsync(arguments, logOutput: false, cancellationToken: cancellationToken));
         var (configPath, accountId) = CreateConfig(tunnelId, hostname, serviceUrl);
+        await RunCommandAsync(["tunnel", "--config", configPath, "ingress", "validate"], cancellationToken: cancellationToken);
         await EnsureDnsRouteAsync(tunnelId, hostname,
             arguments => RunCommandAsync(arguments, cancellationToken: cancellationToken));
 
@@ -60,7 +61,7 @@ public sealed class NamedTunnelService : IAsyncDisposable
         catch (InvalidOperationException ex) when (
             ex.Message.Contains("An A, AAAA, or CNAME record with that host already exists", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidOperationException(LocalizationService.T(
+            throw new InvalidOperationException(RuntimeText.T(
                 $"域名 {hostname} 已有 DNS 记录，无法绑定到当前隧道。请停止服务后编辑：改用未占用的子域名；若这是以前发布的服务，请填写原来的隧道名称。若要迁移此域名，请先在 Cloudflare DNS 中核对并将对应记录改为代理 CNAME，目标为 {tunnelId}.cfargotunnel.com，然后重试。原有 DNS 记录未被修改。",
                 $"{hostname} already has a DNS record and cannot be assigned to this tunnel. Edit the stopped service to use an unused hostname, or use the original tunnel name for a previously published service. To migrate this hostname, review its record in Cloudflare DNS and change it to a proxied CNAME targeting {tunnelId}.cfargotunnel.com, then retry. Existing DNS records were not changed."), ex);
         }
@@ -175,7 +176,7 @@ public sealed class NamedTunnelService : IAsyncDisposable
 
     private ProcessStartInfo CreateStartInfo(string[] arguments)
     {
-        var executable = Path.Combine(AppContext.BaseDirectory, "tools", OperatingSystem.IsWindows() ? "cloudflared.exe" : "cloudflared");
+        var executable = CloudflaredExecutable.Path;
         if (!File.Exists(executable)) throw new FileNotFoundException("未找到 cloudflared。", executable);
         var info = new ProcessStartInfo { FileName = executable, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         AppPaths.Current.ConfigureCloudflared(info);
@@ -193,10 +194,15 @@ public sealed class NamedTunnelService : IAsyncDisposable
         var directory = Path.Combine(AppPaths.Current.TunnelsDirectory, tunnelId);
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "config.yml");
-        static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
-        File.WriteAllText(path, $"tunnel: {tunnelId}\ncredentials-file: {Quote(credentials)}\ningress:\n  - hostname: {Quote(hostname)}\n    service: {Quote(serviceUrl)}\n  - service: http_status:404\n");
+        File.WriteAllText(path, BuildConfig(tunnelId, credentials, hostname, serviceUrl));
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         return (path, accountId);
+    }
+
+    internal static string BuildConfig(string tunnelId, string credentials, string hostname, string serviceUrl)
+    {
+        static string Quote(string value) => "'" + value.Replace("'", "''") + "'";
+        return $"tunnel: {tunnelId}\ncredentials-file: {Quote(credentials)}\ningress:\n  - hostname: {Quote(hostname)}\n    service: {Quote(serviceUrl)}\n  - service: http_status:404\n";
     }
 
     private void Receive(string? line, StringBuilder? output = null) { if (string.IsNullOrWhiteSpace(line)) return; output?.AppendLine(line); LogReceived?.Invoke(this, line); }
