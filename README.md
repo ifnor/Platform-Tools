@@ -1,3 +1,5 @@
+<img width="1586" height="992" alt="home-concept-v1" src="./design/home-concept-v1.png" />
+
 # Platform Tools
 
 [English](README.md) | [简体中文](README.zh-CN.md)
