@@ -34,12 +34,12 @@ public partial class AppUpdateCard : UserControl
     private async Task CheckAsync()
     {
         if (_operation is not null) return;
-        using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(30)); _operation = operation;
+        using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(60)); _operation = operation;
         Busy(true); _release = null; InstallButton.IsVisible = false; ReleaseNotes.IsVisible = false;
         UpdateStatus.Text = LocalizationService.T("正在检查软件版本…", "Checking application version…");
         try
         {
-            _release = await _service.CheckAsync(TokenBox.Text, operation.Token);
+            _release = await _service.CheckAsync(TokenBox.Text, operation.Token, status: ChannelProgress(operation));
             UpdateStatus.Text = _release is null ? LocalizationService.T("当前已是最新正式版。", "You have the latest stable version.") : LocalizationService.T($"发现 {_release.Tag} · {_release.Size / 1024d / 1024d:F1} MB", $"Available: {_release.Tag} · {_release.Size / 1024d / 1024d:F1} MB");
             InstallButton.IsVisible = _release is not null;
             NotesText.Text = _release?.Notes; ReleaseNotes.IsVisible = !string.IsNullOrWhiteSpace(_release?.Notes);
@@ -59,7 +59,7 @@ public partial class AppUpdateCard : UserControl
         UpdateStatus.Text = "正在下载并校验更新包…";
         try
         {
-            var download = await _service.DownloadAsync(_release, TokenBox.Text, new Progress<double>(value => DownloadProgress.Value = value), operation.Token);
+            var download = await _service.DownloadAsync(_release, TokenBox.Text, new Progress<double>(value => DownloadProgress.Value = value), operation.Token, ChannelProgress(operation));
             operation.Token.ThrowIfCancellationRequested();
             TokenBox.Text = "";
             if (OperatingSystem.IsWindows())
@@ -79,6 +79,10 @@ public partial class AppUpdateCard : UserControl
         finally { TokenBox.Text = ""; _operation = null; Busy(false); DownloadProgress.IsVisible = false; }
     }
     private void Busy(bool busy) { CheckButton.IsEnabled = !busy; InstallButton.IsEnabled = !busy; CancelButton.IsVisible = busy; TokenBox.IsEnabled = !busy; }
+    private IProgress<string> ChannelProgress(CancellationTokenSource operation) => new Progress<string>(message =>
+    {
+        if (ReferenceEquals(_operation, operation) && !operation.IsCancellationRequested) UpdateStatus.Text = message;
+    });
     private void Cancel_Click(object? sender, RoutedEventArgs e) => _operation?.Cancel();
     private void OpenRelease_Click(object? sender, RoutedEventArgs e)
     {

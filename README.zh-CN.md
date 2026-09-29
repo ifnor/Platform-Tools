@@ -155,6 +155,8 @@ CLI 支持 `.ptlink` 导入/导出、分享码、数据库预设、Access 邮箱
 
 首次打开 **设置 → 软件更新** 时，应用检查 `ifnor/Platform-Tools` 的稳定版发布。也可手动检查、查看版本说明并选择下载。应用按系统与进程架构选择包，并通过发布附件 `SHA256SUMS.txt` 校验；草稿、预发布版和旧版本会被忽略。
 
+软件和 `cloudflared` 的版本检测、下载共用 5 个通道，顺序为 GitHub 原站 → `gh-proxy.org` → `edgeone.gh-proxy.org` → `hk.gh-proxy.org` → `cdn.gh-proxy.org`。版本查询或下载响应头等待超过 8 秒、下载连续 15 秒无数据，以及可重试的网络/内容错误，都会自动切换下一通道；界面显示当前通道。4 个备用节点均属于 GH-Proxy。切换后重新下载并校验大小和 SHA256，取消操作会立即停止后续重试。带 GitHub Token 的请求只走原站。详见[更新通道说明](docs/UPDATE_CHANNELS.md)。
+
 Windows 更新在确认后下载并校验便携包，停止活动服务，替换文件并重启，同时保留配置和凭据。替换失败时尝试恢复旧文件。备份保存在 `config/updates`，下次打开设置可查看结果；应用目录需可写。
 
 macOS/Linux 桌面版会下载并校验 DMG 或 AppImage，打开所在目录供手动安装。私有仓库可使用仅保留在内存中的 GitHub Token。不带此更新功能的旧版需要先手动安装一次。CLI 使用独立发布包手动升级。

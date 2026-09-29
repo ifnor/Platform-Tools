@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -13,6 +14,7 @@ public partial class SettingsView : UserControl
     private readonly CloudflaredManager _manager = new();
     private readonly CloudflareAccountService _account = CloudflareAccountService.Current;
     private bool _initializing = true;
+    private CancellationTokenSource? _versionOperation;
     public event EventHandler<bool>? LanguageChanged;
 
     public SettingsView()
@@ -31,7 +33,7 @@ public partial class SettingsView : UserControl
             await _account.RefreshAsync();
             if (VersionText.Text is "正在读取…" or "Reading…") await RefreshVersionAsync();
         };
-        DetachedFromVisualTree += (_, _) => { _account.Changed -= AccountChanged; _account.LogReceived -= AccountLogReceived; };
+        DetachedFromVisualTree += (_, _) => { _account.Changed -= AccountChanged; _account.LogReceived -= AccountLogReceived; _versionOperation?.Cancel(); };
     }
 
     private void Language_Changed(object? sender, SelectionChangedEventArgs e)
@@ -86,28 +88,39 @@ public partial class SettingsView : UserControl
 
     private async void Update_Click(object? sender, RoutedEventArgs e)
     {
+        if (_versionOperation is not null) return;
+        using var operation = new CancellationTokenSource(TimeSpan.FromMinutes(15)); _versionOperation = operation;
         try
         {
             UpdateButton.IsEnabled = false; VersionText.Text = LocalizationService.T("正在检查最新版本…", "Checking for updates…");
-            var latest = await _manager.GetLatestVersionAsync(); var installed = await _manager.GetInstalledVersionAsync();
+            var latest = await _manager.GetLatestVersionAsync(operation.Token, ChannelProgress(operation)); var installed = await _manager.GetInstalledVersionAsync();
             if (installed.Contains(latest, StringComparison.OrdinalIgnoreCase)) VersionText.Text = LocalizationService.T($"{installed}（已是最新版本）", $"{installed} (up to date)");
-            else { VersionText.Text = LocalizationService.T($"发现 {latest}，正在更新…", $"Found {latest}; updating…"); await _manager.UpdateAsync(); VersionText.Text = await _manager.GetInstalledVersionAsync(); }
+            else { VersionText.Text = LocalizationService.T($"发现 {latest}，正在更新…", $"Found {latest}; updating…"); await _manager.UpdateAsync(operation.Token, ChannelProgress(operation)); VersionText.Text = await _manager.GetInstalledVersionAsync(); }
         }
         catch (Exception ex) { VersionText.Text = LocalizationService.T("更新失败：", "Update failed: ") + ex.Message; }
-        finally { UpdateButton.IsEnabled = true; }
+        finally { _versionOperation = null; UpdateButton.IsEnabled = true; }
     }
 
     private async Task RefreshVersionAsync()
     {
+        if (_versionOperation is not null) return;
+        using var operation = new CancellationTokenSource(TimeSpan.FromSeconds(60)); _versionOperation = operation;
+        UpdateButton.IsEnabled = false;
         try
         {
             var installed = await _manager.GetInstalledVersionAsync(); VersionText.Text = installed;
             if (AutoUpdateSwitch.IsChecked == true)
             {
-                var latest = await _manager.GetLatestVersionAsync();
+                var latest = await _manager.GetLatestVersionAsync(operation.Token, ChannelProgress(operation));
                 if (!installed.Contains(latest, StringComparison.OrdinalIgnoreCase)) VersionText.Text = LocalizationService.T($"{installed}（可更新到 {latest}）", $"{installed} (update available: {latest})");
+                else VersionText.Text = installed;
             }
         }
         catch (Exception ex) { VersionText.Text = LocalizationService.T("版本检查失败：", "Version check failed: ") + ex.Message; }
+        finally { _versionOperation = null; UpdateButton.IsEnabled = true; }
     }
+    private IProgress<string> ChannelProgress(CancellationTokenSource operation) => new Progress<string>(message =>
+    {
+        if (ReferenceEquals(_versionOperation, operation) && !operation.IsCancellationRequested) VersionText.Text = message;
+    });
 }

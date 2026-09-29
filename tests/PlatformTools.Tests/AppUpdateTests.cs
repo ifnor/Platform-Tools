@@ -45,7 +45,7 @@ public sealed class AppUpdateTests : IDisposable
     public async Task IncompleteReleaseCannotBeInstalled()
     {
         var handler = new ReleaseHandler { MissingChecksums = true };
-        await Assert.ThrowsAsync<InvalidOperationException>(() => new AppUpdateService(new HttpClient(handler)).CheckAsync("test-token", default, "0.3.7", "win-x64"));
+        await Assert.ThrowsAsync<InvalidDataException>(() => new AppUpdateService(new HttpClient(handler)).CheckAsync("test-token", default, "0.3.7", "win-x64"));
     }
     [Theory]
     [InlineData("config/settings.json")]

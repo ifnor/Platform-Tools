@@ -22,6 +22,7 @@ The model/process service paths below are relative to `PlatformTools.Core`; desk
 - `Controls/ConnectionDetails`: reusable connection fields, actual-port display, copy action and platform-specific guidance; command generation lives in `Services/ConnectionInstructions.cs`.
 - `Services/OriginProbe.cs`: bounded source-side TCP reachability check, reused by the editor and published service cards. Results are separate from tunnel state.
 - `Services/CloudflaredManager.cs`: platform asset selection, version discovery, and official binary updates.
+- `Services/GitHubTransfer.cs`: shared origin-first GitHub transport with four public mirror fallbacks, bounded metadata/header/idle timeouts, cancellation, per-attempt temporary files and size/SHA256 verification. Authenticated requests use only the origin. Application updates retain their SHA256 manifest check; cloudflared downloads use a pinned release tag and its API digest before replacing the installed binary. Desktop controls receive channel status through `IProgress<string>`; they retain ownership of their operation lifecycle.
 - `Services/AppSettingsService.cs`: atomic non-secret preferences and recent-history persistence.
 - `Services/LocalizationService.cs`: runtime Chinese/English UI translation.
 
