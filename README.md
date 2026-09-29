@@ -1,5 +1,7 @@
 # Platform Tools
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 Platform Tools is a beginner-friendly, cross-platform desktop interface for Cloudflare Tunnel. It publishes local web, SSH, RDP, SMB, database, and custom TCP services without requiring users to learn `cloudflared` commands.
 
 A separate Linux **CLI** supports publishing and connecting on servers without a desktop. It shares the protocol and process engine with the GUI, supports existing `.ptlink` files, and ships as `PlatformTools-CLI-<version>-linux-<architecture>-portable.tar.gz`. See [CLI commands and Linux setup](docs/CLI.md).
@@ -52,7 +54,7 @@ Access authentication may begin when the local application connects; a valid cac
 
 Share format remains version 1. The optional `ClientPreset` field contains only a database preset identifier; older clients can continue using the generic TCP endpoint. Imports are limited to 16 KiB of text. Usernames entered on the connection page, passwords, keys and Access tokens are not exported.
 
-Windows local-proxy lifecycle and ingress validation have been exercised with cloudflared 2026.9.1. Remote protocol operations, real Access policies, and macOS/Linux client compatibility still require environment-specific validation; see [the implementation checklist](todo.md) and [validation record](docs/NON_HTTP_VALIDATION.md).
+Windows local-proxy lifecycle and ingress validation have been exercised with cloudflared 2026.9.1. Linux x64 CLI startup, listener ownership and process cleanup have also been exercised on Ubuntu/WSL. Remote protocol operations, real Access policies, Linux GUI, ARM64 and macOS compatibility still require environment-specific validation; see [the implementation checklist](todo.md) and [validation record](docs/NON_HTTP_VALIDATION.md).
 
 ## Multiple published services
 
@@ -142,9 +144,9 @@ git tag -a v0.3.5 -m "Release v0.3.5"
 git push origin v0.3.5
 ```
 
-The tag must contain the release workflow and scripts. Tags use `vMAJOR.MINOR.PATCH`, optionally followed by a prerelease suffix such as `-beta.1`. The workflow tests the tagged source, builds all six runtimes on native runners, verifies all 13 packages, generates `SHA256SUMS.txt`, then publishes a GitHub Release with generated notes. Prerelease tags are marked as prereleases. No personal access token is needed: only the publish job receives `contents: write` through `GITHUB_TOKEN`.
+The tag must contain the release workflow and scripts. Tags use `vMAJOR.MINOR.PATCH`, optionally followed by a prerelease suffix such as `-beta.1`. The workflow tests the tagged source, builds all six runtimes on native runners, verifies all 15 packages (including Linux x64/ARM64 CLI archives), generates `SHA256SUMS.txt`, then publishes a GitHub Release with generated notes. Prerelease tags are marked as prereleases. No personal access token is needed: only the publish job receives `contents: write` through `GITHUB_TOKEN`.
 
-Release assets: Windows x64 portable ZIP and Setup EXE; Windows ARM64 portable ZIP; Linux x64/ARM64 portable tar.gz, DEB and AppImage; macOS Intel/Apple Silicon portable tar.gz and DMG. Windows ARM64 uses the official x64 cloudflared binary under emulation.
+Release assets: Windows x64 portable ZIP and Setup EXE; Windows ARM64 portable ZIP; Linux x64/ARM64 GUI portable tar.gz, DEB and AppImage, plus separate CLI portable tar.gz archives; macOS Intel/Apple Silicon portable tar.gz and DMG. Windows ARM64 uses the official x64 cloudflared binary under emulation.
 
 If a build fails, no release is published. Rerun failed jobs, or use Actions → Release → Run workflow with the **existing tag**. Partial uploads stay in a draft until publishing succeeds. A published release is never overwritten by a rerun; create a new version tag instead. Actions artifacts are retained for 14 days; published release assets remain available.
 
