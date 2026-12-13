@@ -27,6 +27,10 @@ class ReleaseTests(unittest.TestCase):
                         t.addfile(info, BytesIO(b'app'))
                 for suffix in (('.deb', '.AppImage') if rid.startswith('linux') else ('.dmg',)):
                     (self.root / (prefix + suffix)).write_bytes(b'fixture')
+                if rid.startswith('osx'):
+                    with zipfile.ZipFile(self.root / (prefix + '-app.zip'), 'w') as z:
+                        z.writestr('Platform Tools.app/Contents/MacOS/PlatformTools', b'app')
+                        z.writestr('Platform Tools.app/Contents/MacOS/tools/cloudflared', b'tool')
         (self.root / 'PlatformTools-1.2.3-win-x64-Setup.exe').write_bytes(b'fixture')
         for rid in ('linux-x64', 'linux-arm64'):
             with tarfile.open(self.root / f'PlatformTools-CLI-1.2.3-{rid}-portable.tar.gz', 'w:gz') as t:
@@ -37,7 +41,7 @@ class ReleaseTests(unittest.TestCase):
         self.temporary.cleanup()
     def test_complete_matrix_writes_checksums(self):
         release.verify('1.2.3', self.root)
-        self.assertEqual(15, len((self.root / 'SHA256SUMS.txt').read_text().splitlines()))
+        self.assertEqual(17, len((self.root / 'SHA256SUMS.txt').read_text().splitlines()))
     def test_missing_platform_blocks_publication(self):
         (self.root / 'PlatformTools-1.2.3-osx-arm64.dmg').unlink()
         with self.assertRaises(ValueError): release.verify('1.2.3', self.root)
