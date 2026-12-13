@@ -22,6 +22,56 @@ CLI 默认将数据保存在 `${XDG_DATA_HOME:-$HOME/.local/share}/platform-tool
 
 `--lang zh` / `--lang en` 选择公共服务提示的语言，默认跟随系统；命令帮助与 CLI 状态字段目前使用英文。
 
+## 创建本地 HTTP / HTTPS 服务
+
+`serve` 启动本地监听，不依赖 cloudflared 或 Cloudflare 账号，也不会自动发布：
+
+```bash
+./platform-tools serve --port 8080
+./platform-tools serve --port 8080 --root /srv/site
+./platform-tools serve --protocol https --port 8443 --cert /secure/cert.pem --key /secure/key.pem
+./platform-tools serve --root /srv/site --check
+```
+
+仅监听 `127.0.0.1`。未指定目录时 `/` 返回 204；指定目录则按原样提供静态文件和 `index.html`，无目录列表、上传、业务页面或脚本执行。`--check` 仅校验并输出配置，不读取证书、不检查目录存在、不监听端口；实际启动再检查这些运行条件。
+
+HTTPS 需要未加密 PEM 私钥和 PEM 证书，必须在网站根目录之外；客户端和 CF 需信任该证书，SAN 需包含 `127.0.0.1`。`serve` 本身不会禁用 TLS 校验或安装证书。HTTP 默认端口 8080，HTTPS 默认端口 8443。Ctrl+C / SIGTERM / SIGHUP 停止监听。需要公网访问时，在另一个终端执行 `publish --url http://127.0.0.1:8080`。仅需公网 HTTPS 时，源站可使用 HTTP。
+
+`serve` 目前只支持 HTTP/S。系统 SSH/RDP 服务另用 `service` 管理；FTP 使用 `ftp` 命令，自建 P2P 远控尚未实现。
+
+## 创建本地 FTP 服务
+
+```bash
+./platform-tools ftp --action status
+./platform-tools ftp --action install
+./platform-tools ftp --action install --apply
+./platform-tools ftp --action start --root /srv/ftp --user alice --check
+```
+
+安装计划列出固定 rclone 版本、大小和 SHA256；`--apply` 才下载到应用数据目录，不需要 root。实际启动时从环境变量 `PLATFORMTOOLS_FTP_PASSWORD` 读取至少 12 个字符的密码，不支持密码命令行参数。输入方法见 [FTP 服务管理](FTP_SERVER.md)。
+
+去掉 `--check` 启动；默认 `127.0.0.1:2121`、被动端口 30000–30009、只读。用 `--port`、`--passive-ports START-END` 和 `--writable` 调整。进程保持前台，Ctrl+C / SIGTERM 停止监听和传输。当前只支持本机明文 FTP，不开放 FTPS、局域网或单端口 CF 发布。
+
+## 管理系统 SSH 服务
+
+```bash
+./platform-tools service --type ssh --action status
+./platform-tools service --type ssh --action install
+sudo ./platform-tools service --type ssh --action install --apply
+sudo ./platform-tools service --type ssh --action start --apply
+sudo ./platform-tools service --type ssh --action stop --apply
+```
+
+不带 `--apply` 的安装/启停操作只输出计划；`status` 始终只读。Windows 在管理员终端执行，Ubuntu/Debian 使用 `sudo`。CLI 不交互索取管理员密码。服务使用系统 SSH 账号、公钥和配置；操作完成后 CLI 退出，系统服务继续运行。安装使用系统软件源，可能由系统安装器创建主机密钥/规则、启动服务或设置开机启动。
+
+已安装不重复安装；已运行不重启。Ubuntu 的 `ssh.socket` 也纳入运行状态检测与显式停止，避免停止后被新连接重新激活。停止可能影响其他 SSH/SFTP 会话。安装开始后程序等待包管理器完成，不因 Ctrl+C 强杀 DISM/dpkg。完整边界见 [SSH 服务端管理](SSH_SERVER.md)。
+
+## 管理远程桌面 RDP
+
+将上述命令中的 `--type ssh` 换为 `--type rdp`，支持相同的 `status|install|start|stop` 和 `--apply` 规则。Ubuntu/Debian 按需安装 xrdp 与 xorgxrdp，桌面环境需另行配置。
+
+Windows 使用系统 RDP：`start` 允许连接并要求 NLA；`stop` 禁止新连接，不强停 TermService 或注销现有会话。不会修改防火墙规则或绕过 Home 版本限制。自定义端口、系统账号权限及验证范围见 [RDP 服务管理](RDP_SERVER.md)。
+
 ## 发布服务
 
 无需登录的临时 HTTP/HTTPS 地址：

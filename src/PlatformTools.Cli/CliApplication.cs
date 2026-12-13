@@ -7,11 +7,13 @@ using PlatformTools.App.Services;
 namespace PlatformTools.Cli;
 
 internal sealed class CliApplication(TextWriter output, TextWriter error,
-    Func<IPublishedServiceRuntime>? publishFactory = null, Func<ClientConnectionService>? connectFactory = null)
+    Func<IPublishedServiceRuntime>? publishFactory = null, Func<ClientConnectionService>? connectFactory = null,
+    Func<string, SystemServiceProvider>? systemServiceFactory = null)
 {
     private readonly TextWriter _output = TextWriter.Synchronized(output);
     private readonly TextWriter _error = TextWriter.Synchronized(error);
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Create(System.Text.Unicode.UnicodeRanges.All) };
 
     public async Task<int> RunAsync(CliOptions options, CancellationToken cancellationToken)
     {
@@ -39,8 +41,197 @@ internal sealed class CliApplication(TextWriter output, TextWriter error,
                 _output.WriteLine(JsonSerializer.Serialize(await ReadProfileAsync(options), Json)); return 0;
             case "connect": return await ConnectAsync(options, cancellationToken);
             case "publish": return await PublishAsync(options, cancellationToken);
+            case "service": return await ManageServiceAsync(options, cancellationToken);
+            case "local-service": return await ManageLocalServiceAsync(options, cancellationToken);
+            case "signal-server": return await RunSignalServerAsync(options, cancellationToken);
+            case "ftp": return await ManageFtpAsync(options, cancellationToken);
+            case "serve":
+                var local = options.LocalService();
+                if (options.Has("check")) { _output.WriteLine(JsonSerializer.Serialize(local, Json)); return 0; }
+                await using (var service = new LocalHttpService())
+                {
+                    await service.StartAsync(local, cancellationToken);
+                    _output.WriteLine($"Local service ready: {local.LocalAddress}");
+                    _error.WriteLine("Loopback only. No generated pages or uploads. Publish this address separately when needed. Ctrl+C stops the service.");
+                    await Task.Delay(Timeout.Infinite, cancellationToken);
+                }
+                return 0;
             default: throw new CliUsageException("Unknown command.");
         }
+    }
+
+    private async Task<int> RunSignalServerAsync(CliOptions options, CancellationToken ct)
+    {
+        var port = options.Port(9090);
+        var bindRaw = options.Get("bind") ?? "127.0.0.1";
+        if (!System.Net.IPAddress.TryParse(bindRaw, out var bindIp))
+            throw new CliUsageException("Invalid --bind IP address.");
+        await using var server = new PlatformTools.Core.RemoteControl.RemoteSignalingServer();
+        await server.StartAsync(bindIp, port, ct);
+        _output.WriteLine($"Signaling server listening: ws://{bindIp}:{server.BoundPort}/ws");
+        _error.WriteLine("Press Ctrl+C to stop the signaling server.");
+        try { await Task.Delay(Timeout.Infinite, ct); }
+        catch (OperationCanceledException) { }
+        return 0;
+    }
+
+    private async Task<int> ManageLocalServiceAsync(CliOptions options, CancellationToken ct)
+    {
+        var action = options.Get("action") ?? "list";
+        if (action is not ("list" or "create" or "install" or "start" or "stop" or "status" or "logs" or "remove"))
+            throw new CliUsageException("local-service --action must be list, create, install, start, stop, status, logs or remove.");
+        await using var manager = LocalServiceManager.CreateDefault(AppPaths.Current.ConfigDirectory);
+        if (manager.LoadError is not null) throw new InvalidOperationException(manager.LoadError);
+        if (action == "list")
+        {
+            var items = new List<object>();
+            foreach (var item in manager.Items)
+            {
+                var inspection = await manager.InspectAsync(item, ct);
+                items.Add(new { item.Definition.Id, item.Definition.Name, item.Definition.Kind, item.Definition.ListenAddress,
+                    Ownership = inspection.Ownership.ToString(), DependencyState = inspection.DependencyState.ToString(),
+                    ServiceState = inspection.ServiceState.ToString(), inspection.Detail });
+            }
+            _output.WriteLine(JsonSerializer.Serialize(items, Json));
+            return 0;
+        }
+        if (action == "create")
+        {
+            var kind = options.Required("type").ToLowerInvariant();
+            var def = BuildLocalDefinition(options, kind);
+            var saved = manager.Save(def);
+            _output.WriteLine(JsonSerializer.Serialize(saved.Definition, Json));
+            return 0;
+        }
+        var target = options.Get("id") ?? options.Required("name");
+        var entry = manager.Find(target);
+        switch (action)
+        {
+            case "status":
+                var status = await manager.InspectAsync(entry, ct);
+                _output.WriteLine(JsonSerializer.Serialize(new { entry.Definition.Id, entry.Definition.Name, entry.Definition.Kind,
+                    Ownership = status.Ownership.ToString(), DependencyState = status.DependencyState.ToString(),
+                    ServiceState = status.ServiceState.ToString(), status.Detail, status.Manifest }, Json));
+                return 0;
+            case "install":
+                var plan = await manager.PlanInstallAsync(entry, ct);
+                if (!options.Has("apply"))
+                {
+                    _output.WriteLine(JsonSerializer.Serialize(plan, Json));
+                    _error.WriteLine("Dry run only. Supply --apply to install.");
+                    return 2;
+                }
+                await manager.InstallAsync(entry, ct);
+                _output.WriteLine($"Installed: {entry.Definition.Name} ({entry.DependencyState})");
+                return 0;
+            case "start":
+                if (entry.Ownership == ProcessOwnership.SystemService && !options.Has("apply"))
+                    throw new CliUsageException("Starting an OS system service requires --apply.");
+                await manager.StartAsync(entry, ct);
+                _output.WriteLine($"Started: {entry.Definition.Name} ({entry.Definition.ListenAddress})");
+                if (entry.Ownership == ProcessOwnership.AppManaged)
+                {
+                    _error.WriteLine("App-managed local service running. Press Ctrl+C to stop.");
+                    try { await Task.Delay(Timeout.Infinite, ct); }
+                    catch (OperationCanceledException) { await manager.StopAsync(entry); }
+                }
+                return 0;
+            case "stop":
+                if (entry.Ownership == ProcessOwnership.SystemService && !options.Has("apply"))
+                    throw new CliUsageException("Stopping an OS system service requires --apply.");
+                await manager.StopAsync(entry, ct);
+                _output.WriteLine($"Stopped: {entry.Definition.Name}");
+                return 0;
+            case "logs":
+                _output.Write(entry.Log);
+                return 0;
+            case "remove":
+                await manager.RemoveAsync(entry, ct);
+                _output.WriteLine($"Removed: {entry.Definition.Name}");
+                return 0;
+            default: return 0;
+        }
+    }
+
+    private static LocalServiceDefinition BuildLocalDefinition(CliOptions options, string kind)
+    {
+        var name = options.Required("name");
+        if (kind is "http" or "https")
+        {
+            var port = options.Port(kind == "https" ? 8443 : 8787);
+            return new LocalServiceDefinition
+            {
+                Name = name, Kind = kind, ListenAddress = $"{kind}://127.0.0.1:{port}",
+                DocumentRoot = options.Get("root") ?? "",
+                CertificatePath = options.Get("cert") ?? "",
+                PrivateKeyPath = options.Get("key") ?? ""
+            };
+        }
+        if (kind == "ftp")
+        {
+            var ftp = options.FtpService();
+            return new LocalServiceDefinition { Name = name, Kind = "ftp", ListenAddress = $"ftp://127.0.0.1:{ftp.Port}", FtpOptions = ftp };
+        }
+        if (kind is "ssh" or "rdp")
+        {
+            var port = options.Port(kind == "ssh" ? 22 : 3389);
+            return new LocalServiceDefinition { Name = name, Kind = kind, ListenAddress = $"{kind}://127.0.0.1:{port}" };
+        }
+        throw new CliUsageException("local-service --type must be http, https, ftp, ssh or rdp.");
+    }
+
+    private async Task<int> ManageFtpAsync(CliOptions options, CancellationToken ct)
+    {
+        var action = options.Get("action") ?? "status";
+        if (action is not ("status" or "install" or "start")) throw new CliUsageException("ftp --action must be status, install or start; Ctrl+C stops a running instance.");
+        if (action != "install" && options.Has("apply")) throw new CliUsageException("--apply is only valid for ftp install.");
+        if (action != "start" && new[] { "root", "user", "port", "passive-ports", "writable", "check" }.Any(options.Has)) throw new CliUsageException("FTP configuration options require --action start.");
+        var config = action == "start" ? options.FtpService() : null;
+        if (options.Has("check")) { _output.WriteLine(JsonSerializer.Serialize(config, Json)); return 0; }
+        if (action == "install" && !options.Has("apply"))
+        {
+            var asset = RcloneDependency.CurrentAsset();
+            _output.WriteLine(JsonSerializer.Serialize(new { Version = RcloneDependency.Version, Source = asset.Url, asset.Sha256, asset.Size, License = "MIT", Impact = "Download verified dependency into app data. No OS service, account or firewall changes. Add --apply to install." }, Json));
+            return 0;
+        }
+        var dependency = new RcloneDependency();
+        if (action == "status") { _output.WriteLine(JsonSerializer.Serialize(new { Version = RcloneDependency.Version, Installed = await dependency.IsInstalledAsync(ct), dependency.ExecutablePath }, Json)); return 0; }
+        if (action == "install")
+        {
+            await dependency.InstallAsync(ct, new Progress<string>(message => _error.WriteLine(SafeText(message))));
+            _output.WriteLine("FTP dependency installed: rclone " + RcloneDependency.Version); return 0;
+        }
+        var password = Environment.GetEnvironmentVariable("PLATFORMTOOLS_FTP_PASSWORD") ?? "";
+        Environment.SetEnvironmentVariable("PLATFORMTOOLS_FTP_PASSWORD", null);
+        LocalFtpOptions.ValidatePassword(password);
+        await using var service = new LocalFtpService();
+        await service.StartAsync(config!, password, dependency, ct);
+        password = "";
+        _output.WriteLine($"Local FTP ready: ftp://127.0.0.1:{config!.Port}; passive {config.PassiveStart}-{config.PassiveEnd}; {(config.Writable ? "read/write" : "read-only")}");
+        _error.WriteLine("Keep this process running. Ctrl+C stops FTP and active transfers. Single-port CF publishing is not supported.");
+        await service.Completion.WaitAsync(ct);
+        throw new IOException("FTP process exited unexpectedly; the service has stopped.");
+    }
+
+    private async Task<int> ManageServiceAsync(CliOptions options, CancellationToken cancellationToken)
+    {
+        var type = options.Get("type") ?? "ssh";
+        if (type is not ("ssh" or "rdp")) throw new CliUsageException("service supports --type ssh or rdp.");
+        var action = options.Get("action") ?? "status";
+        if (action is not ("status" or "install" or "start" or "stop")) throw new CliUsageException("--action must be status, install, start or stop.");
+        if (action == "status" && options.Has("apply")) throw new CliUsageException("--apply is not valid with status.");
+        var runner = new SystemCommandRunner(interactiveElevation: false);
+        SystemServiceProvider service = systemServiceFactory?.Invoke(type) ?? (type == "rdp" ? new SystemRdpService(runner) : new SystemSshService(runner));
+        var status = await service.InspectAsync(cancellationToken);
+        if (action == "status") { _output.WriteLine(JsonSerializer.Serialize(status, Json)); return status.Supported ? 0 : 1; }
+        var operation = action switch { "install" => SystemServiceAction.Install, "start" => SystemServiceAction.Start, _ => SystemServiceAction.Stop };
+        var plan = service.Plan(operation, status);
+        _output.WriteLine(JsonSerializer.Serialize(new { Action = action, plan.Source, plan.Impact,
+            Commands = plan.Commands.Select(command => new { command.Display, RequiresAdministrator = command.Elevated }) }, Json));
+        if (!options.Has("apply")) { _error.WriteLine("Plan only. Add --apply from an administrator/root terminal to execute."); return 0; }
+        _error.WriteLine("Executing OS service operation. Once started it will be awaited even if Ctrl+C is pressed; do not terminate the package manager.");
+        _output.WriteLine(await service.ExecuteAsync(operation, line => _error.WriteLine(SafeText(line)), cancellationToken));
+        return 0;
     }
 
     private async Task<int> PublishAsync(CliOptions options, CancellationToken cancellationToken)
@@ -126,6 +317,14 @@ internal sealed class CliApplication(TextWriter output, TextWriter error,
         platform-tools connect --file ssh.ptlink --port 2222 --user alice [--show-auth-url]
         platform-tools inspect --file ssh.ptlink
         platform-tools doctor
+        platform-tools service --type ssh --action status
+        platform-tools service --type ssh --action install [--apply]
+        platform-tools service --type rdp --action status
+        platform-tools ftp --action install [--apply]
+        platform-tools ftp --action start --root /srv/ftp --user alice [--port 2121] [--passive-ports 30000-30009] [--writable]
+          Password: PLATFORMTOOLS_FTP_PASSWORD environment variable (12+ characters); not saved. Loopback FTP only; FTPS is not supported.
+        platform-tools serve --protocol http --port 8080 [--root /srv/site]
+        platform-tools serve --protocol https --port 8443 --cert /secure/cert.pem --key /secure/key.pem [--root /srv/site]
         platform-tools --version
 
         Global: --data-dir PATH, --cloudflared PATH, --lang zh|en, --help
@@ -137,6 +336,13 @@ internal sealed class CliApplication(TextWriter output, TextWriter error,
         connect: exactly one of --file FILE / --code CODE, optional --port PORT,
                  --user SSH_USER, --share SMB_SHARE, --show-auth-url
         inspect: exactly one of --file FILE / --code CODE; prints validated JSON
+        serve: --protocol http|https, --port PORT, --root DIRECTORY (optional),
+               --cert PEM --key PEM (required for https), --check
+               No directory listing or uploads. An empty service returns 204 at /.
+        service: --type ssh|rdp, --action status|install|start|stop
+                 Mutations print a plan unless --apply is supplied; admin/root required.
+                 OS services keep running after this CLI exits. Existing OS accounts are used.
+                 Windows RDP start requires NLA; stop denies NEW connections without logging off sessions.
 
         Access publishing reads CLOUDFLARE_API_TOKEN from the environment only.
         login prints a browser authorization link, usable on another computer.

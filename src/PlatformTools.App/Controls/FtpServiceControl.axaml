@@ -1,0 +1,29 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.FtpServiceControl">
+  <Grid Margin="24" RowDefinitions="*,Auto">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="12" Margin="0,0,12,16">
+        <TextBlock Text="FTP" FontSize="24" FontWeight="SemiBold"/>
+        <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" Classes="muted"/>
+        <TextBlock x:Name="DependencyText" TextWrapping="Wrap"/>
+        <Button x:Name="InstallButton" Content="安装 FTP 依赖" Click="Install_Click" HorizontalAlignment="Left"/>
+        <StackPanel x:Name="Fields" Spacing="8">
+          <TextBlock Text="FTP 根目录"/><TextBox x:Name="RootBox"/>
+          <TextBlock Text="FTP 用户名"/><TextBox x:Name="UserBox" Text="ftpuser"/>
+          <TextBlock Text="FTP 密码（仅本次启动，不保存）"/><TextBox x:Name="PasswordBox" PasswordChar="●"/>
+          <TextBlock Text="控制端口"/><NumericUpDown x:Name="PortBox" Value="2121" Minimum="1024" Maximum="65535"/>
+          <TextBlock Text="被动端口范围"/>
+          <Grid ColumnDefinitions="*,12,*"><NumericUpDown x:Name="PassiveStartBox" Value="30000" Minimum="1024" Maximum="65535"/><NumericUpDown Grid.Column="2" x:Name="PassiveEndBox" Value="30009" Minimum="1024" Maximum="65535"/></Grid>
+          <CheckBox x:Name="WritableBox" Content="允许写入、覆盖和删除（默认只读）"/>
+        </StackPanel>
+        <TextBlock x:Name="StateText" TextWrapping="Wrap"/>
+        <TextBlock x:Name="MessageText" TextWrapping="Wrap" Foreground="#D57A31"/>
+        <ProgressBar x:Name="BusyProgress" IsIndeterminate="True" IsVisible="False" Height="4"/>
+      </StackPanel>
+    </ScrollViewer>
+    <WrapPanel Grid.Row="1" HorizontalAlignment="Right">
+      <Button x:Name="StartButton" Content="启动 FTP" Click="Start_Click" Margin="0,0,8,0"/>
+      <Button x:Name="StopButton" Content="停止 FTP" Click="Stop_Click" Margin="0,0,8,0"/>
+      <Button x:Name="CloseButton" Content="关闭" Click="Close_Click"/>
+    </WrapPanel>
+  </Grid>
+</UserControl>

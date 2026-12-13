@@ -7,6 +7,103 @@ namespace PlatformTools.Tests;
 
 public sealed class CliTests
 {
+    private sealed class ReadOnlyRdpRunner : ISystemCommandRunner
+    {
+        public Task<SystemCommandResult> RunAsync(SystemServiceCommand command, CancellationToken cancellationToken)
+        {
+            Assert.False(command.Elevated);
+            return Task.FromResult(new SystemCommandResult(0, "LoadState=not-found\nActiveState=inactive\n", ""));
+        }
+    }
+
+    [Fact]
+    public async Task RdpInstallRoutesToRdpProviderAndDoesNotExecuteWithoutApply()
+    {
+        var output = new StringWriter();
+        var app = new CliApplication(output, new StringWriter(), systemServiceFactory: type =>
+        {
+            Assert.Equal("rdp", type);
+            return new SystemRdpService(new ReadOnlyRdpRunner(), ServiceHostPlatform.Debian, () => false);
+        });
+        Assert.Equal(0, await app.RunAsync(CliOptions.Parse(["service", "--type", "rdp", "--action", "install"]), default));
+        Assert.Contains("xorgxrdp", output.ToString());
+        Assert.DoesNotContain("openssh-server", output.ToString());
+    }
+
+    private sealed class ReadOnlySshRunner : ISystemCommandRunner
+    {
+        public int Reads { get; private set; }
+        public Task<SystemCommandResult> RunAsync(SystemServiceCommand command, CancellationToken cancellationToken)
+        {
+            Assert.False(command.Elevated);
+            Reads++;
+            return Task.FromResult(new SystemCommandResult(0, "{\"Installed\":false,\"Running\":false,\"State\":\"Missing\"}", ""));
+        }
+    }
+
+    [Fact]
+    public async Task ServiceInstallWithoutApplyOnlyPrintsAReadablePlan()
+    {
+        var runner = new ReadOnlySshRunner();
+        var output = new StringWriter();
+        var app = new CliApplication(output, new StringWriter(), systemServiceFactory: _ => new SystemSshService(runner, ServiceHostPlatform.Windows));
+        Assert.Equal(0, await app.RunAsync(CliOptions.Parse(["service", "--action", "install"]), default));
+        Assert.Equal(1, runner.Reads);
+        using var json = JsonDocument.Parse(output.ToString());
+        Assert.Equal("install", json.RootElement.GetProperty("Action").GetString());
+        Assert.Contains("Add-WindowsCapability", output.ToString());
+        Assert.DoesNotContain("EncodedCommand", output.ToString());
+    }
+
+    [Theory]
+    [InlineData("service --action status --apply")]
+    [InlineData("service --type ftp")]
+    [InlineData("service --action restart")]
+    public async Task InvalidSystemServiceOptionsFailBeforeAnyProcessStarts(string arguments)
+    {
+        var app = new CliApplication(new StringWriter(), new StringWriter(), systemServiceFactory: _ => throw new Exception("Must not inspect or mutate"));
+        await Assert.ThrowsAsync<CliUsageException>(() => app.RunAsync(CliOptions.Parse(arguments.Split(' ')), default));
+    }
+
+    [Fact]
+    public async Task ServeStartsARealLocalListener_AndCancellationReleasesIt()
+    {
+        var port = ClientConnectionService.SuggestAvailablePort();
+        var output = new ReadyWriter("Local service ready:");
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var running = new CliApplication(output, new StringWriter()).RunAsync(CliOptions.Parse(["serve", "--port", port.ToString()]), stop.Token);
+        try
+        {
+            await output.Ready.Task.WaitAsync(stop.Token);
+            using var client = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+            using var response = await client.GetAsync($"http://127.0.0.1:{port}/", stop.Token);
+            Assert.Equal(System.Net.HttpStatusCode.NoContent, response.StatusCode);
+        }
+        finally
+        {
+            stop.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);
+        }
+        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
+        listener.Start();
+    }
+
+    [Theory]
+    [InlineData("serve --protocol ssh")]
+    [InlineData("serve --protocol https")]
+    [InlineData("serve --cert cert.pem")]
+    [InlineData("serve --port 0")]
+    public void ServeRejectsUnsupportedOrIncompleteConfigurations(string command) =>
+        Assert.Throws<CliUsageException>(() => CliOptions.Parse(command.Split(' ')).LocalService());
+
+    [Fact]
+    public async Task ServeCheckValidatesWithoutStartingAListener()
+    {
+        var output = new StringWriter();
+        Assert.Equal(0, await new CliApplication(output, new StringWriter()).RunAsync(CliOptions.Parse(["serve", "--port", "12345", "--check"]), default));
+        Assert.Equal("http", JsonDocument.Parse(output.ToString()).RootElement.GetProperty("LocalServiceKind").GetString());
+    }
+
     [Theory]
     [InlineData("--wat")]
     [InlineData("connect --quick")]
@@ -178,6 +275,8 @@ public sealed class CliTests
 
     private sealed class FakePublish : IPublishedServiceRuntime
     {
+        public Task StartLocalAsync(PublishedServiceDefinition definition, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task StopTunnelAsync() => Task.CompletedTask;
         public bool Disposed { get; private set; }
         public bool FailStart { get; init; }
         public event EventHandler<string>? LogReceived;

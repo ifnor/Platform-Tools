@@ -15,6 +15,73 @@ public sealed class PublishedServiceManagerTests : IDisposable
     private static PublishedServiceDefinition Definition(string name) => new() { Name = name };
 
     [Fact]
+    public void LegacyFileServices_MigrateToHttpWithoutUploads_AndPreserveTheFolder()
+    {
+        var manager = Manager();
+        var saved = manager.Save(Definition("files") with { LocalServiceKind = "files", SharedDirectory = _root,
+            LocalAddress = "http://127.0.0.1:8787", AllowFileUploads = true, MaxUploadMiB = 12 });
+        var restored = Manager().Items.Single().Definition;
+        Assert.False(restored.AllowFileUploads);
+        Assert.Equal("http", restored.LocalServiceKind);
+        Assert.Equal(_root, restored.SharedDirectory);
+        var test = manager.Save(saved.Definition with { LocalServiceKind = "test-page" });
+        Assert.False(test.Definition.AllowFileUploads);
+        Assert.Empty(test.Definition.SharedDirectory);
+    }
+
+    [Fact]
+    public async Task BuiltInService_StartsLocallyBeforeExplicitPublishing_AndReloadsStopped()
+    {
+        var manager = Manager();
+        var item = manager.Save(Definition("built-in") with { LocalServiceKind = "test-page", LocalAddress = "http://127.0.0.1:8787" });
+        await manager.StartLocalAsync(item);
+        Assert.Equal(PublishedServiceState.LocalRunning, item.State);
+        Assert.True(manager.HasActive);
+        Assert.True(item.CanPreviewLocal);
+        Assert.True(item.CanStart);
+        Assert.False(item.CanEdit);
+        Assert.False(item.CanShare);
+        Assert.Empty(item.PublicAddress);
+        var reloaded = Manager().Items.Single();
+        Assert.Equal("http", reloaded.Definition.LocalServiceKind);
+        Assert.Equal(PublishedServiceState.Stopped, reloaded.State);
+        await manager.StartAsync(item);
+        Assert.Single(_runtimes);
+        Assert.False(_runtimes[0].Disposed);
+        Assert.True(item.CanShare);
+        Assert.True(item.CanStopTunnel);
+        await manager.StopTunnelAsync(item);
+        Assert.Equal(PublishedServiceState.LocalRunning, item.State);
+        Assert.Equal(1, _runtimes[0].TunnelStops);
+        Assert.False(_runtimes[0].Disposed);
+        Assert.False(item.CanShare);
+        Assert.False(item.CanStopTunnel);
+        Assert.True(item.CanPreviewLocal);
+        Assert.True(item.CanStart);
+        await manager.StopAsync(item);
+        Assert.False(manager.HasActive);
+        Assert.True(_runtimes[0].Disposed);
+    }
+
+    [Fact]
+    public async Task BuiltInLocalStart_DoesNotRequireAnAccessToken_AndCanBeCancelled()
+    {
+        var manager = Manager(pending: true);
+        var item = manager.Save(Definition("protected files") with
+        {
+            LocalServiceKind = "files", SharedDirectory = _root, LocalAddress = "http://127.0.0.1:8788",
+            IsQuick = false, Hostname = "files.example.com", TunnelName = "files", ProtectedAccess = true, AllowedEmails = ["a@example.com"]
+        });
+        var start = manager.StartLocalAsync(item);
+        Assert.Equal(PublishedServiceState.Starting, item.State);
+        await manager.StopAsync(item).WaitAsync(TimeSpan.FromSeconds(2));
+        await start;
+        Assert.Equal(PublishedServiceState.Stopped, item.State);
+        Assert.True(_runtimes.Single().Disposed);
+        Assert.True(Directory.Exists(_root));
+    }
+
+    [Fact]
     public async Task MultipleServices_RunAndStopIndependently()
     {
         var manager = Manager();
@@ -161,16 +228,38 @@ public sealed class PublishedServiceManagerTests : IDisposable
         release.SetResult(); await deletion;
         Assert.Empty(manager.Items);
     }
+
+    [Fact]
+    public async Task BuiltInService_TunnelFailureOrExit_KeepsLocalListenerRunning()
+    {
+        var manager = Manager();
+        var item = manager.Save(Definition("built-in") with { LocalServiceKind = "http", LocalAddress = "http://127.0.0.1:8789" });
+        await manager.StartLocalAsync(item);
+        await manager.StartAsync(item);
+        _runtimes[0].Exit(5);
+        Assert.Equal(PublishedServiceState.LocalRunning, item.State);
+        Assert.False(_runtimes[0].Disposed);
+        Assert.Empty(item.PublicAddress);
+        Assert.True(item.HasError);
+        await manager.StopAsync(item);
+        Assert.Equal(PublishedServiceState.Stopped, item.State);
+        Assert.True(_runtimes[0].Disposed);
+    }
+
     private sealed class FakeRuntime(bool pending) : IPublishedServiceRuntime
     {
         public event EventHandler<string>? LogReceived;
         public event EventHandler<int>? Exited;
         public bool Disposed { get; private set; }
+        public int TunnelStops { get; private set; }
+        public Task StartLocalAsync(PublishedServiceDefinition definition, CancellationToken cancellationToken) =>
+            pending ? Task.Delay(Timeout.Infinite, cancellationToken) : Task.CompletedTask;
         public async Task<string> StartAsync(PublishedServiceDefinition definition, string? apiToken, CancellationToken cancellationToken)
         {
             if (pending) await Task.Delay(Timeout.Infinite, cancellationToken);
             return "https://" + definition.Id.ToString("N") + ".trycloudflare.com";
         }
+        public Task StopTunnelAsync() { TunnelStops++; return Task.CompletedTask; }
         public void Log(string line) => LogReceived?.Invoke(this, line);
         public void Exit(int code) => Exited?.Invoke(this, code);
         public ValueTask DisposeAsync() { Disposed = true; return ValueTask.CompletedTask; }

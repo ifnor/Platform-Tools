@@ -1,0 +1,365 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.WebSockets;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace PlatformTools.Core.RemoteControl;
+
+/// <summary>
+/// Self-hosted WebSocket signaling server for P2P remote control.
+/// Enforces device identity signature verification, short-lived one-time pairing codes with rate limiting,
+/// explicit host authorization, bounded SDP/ICE relay, and strict session ownership isolation.
+/// </summary>
+public sealed class RemoteSignalingServer : IAsyncDisposable
+{
+    private WebApplication? _app;
+    private readonly ConcurrentDictionary<string, RegisteredDevice> _devices = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, PairingTicket> _pairings = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, RelaySession> _sessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, FailedAttemptTracker> _failedPairings = new(StringComparer.OrdinalIgnoreCase);
+
+    public int BoundPort { get; private set; }
+    public Uri WebSocketUri => new($"ws://127.0.0.1:{BoundPort}/ws");
+
+    private sealed record RegisteredDevice(string DeviceId, string PublicKey, WebSocket Socket, SemaphoreSlim SendGate)
+    {
+        public DateTimeOffset LastHeartbeat { get; set; } = DateTimeOffset.UtcNow;
+    }
+
+    private sealed record PairingTicket(string Code, string HostDeviceId, string HostPublicKey, DateTimeOffset ExpiresAt);
+
+    private sealed class RelaySession(string sessionId, string hostId, string hostKey, string controllerId, string controllerKey, DateTimeOffset expiresAt)
+    {
+        public string SessionId { get; } = sessionId;
+        public string HostDeviceId { get; } = hostId;
+        public string HostPublicKey { get; } = hostKey;
+        public string ControllerDeviceId { get; } = controllerId;
+        public string ControllerPublicKey { get; } = controllerKey;
+        public DateTimeOffset ExpiresAt { get; } = expiresAt;
+        public bool Authorized { get; set; }
+        public bool Revoked { get; set; }
+        public int CandidateCount;
+    }
+
+    private sealed class FailedAttemptTracker
+    {
+        public int Count;
+        public DateTimeOffset WindowStart = DateTimeOffset.UtcNow;
+    }
+
+    public async Task StartAsync(IPAddress bindAddress, int port = 0, CancellationToken ct = default)
+    {
+        if (_app is not null) throw new InvalidOperationException("Signaling server is already running.");
+        var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
+        builder.Configuration.Sources.Clear();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel(options =>
+        {
+            options.Listen(bindAddress, port);
+            options.Limits.MaxConcurrentConnections = 512;
+        });
+
+        var app = builder.Build();
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+        app.Map("/ws", HandleWebSocketAsync);
+        app.MapGet("/healthz", () => Results.Ok(new { status = "ok", devices = _devices.Count, sessions = _sessions.Count }));
+        await app.StartAsync(ct);
+
+        var addresses = app.Urls.FirstOrDefault();
+        if (addresses is not null && Uri.TryCreate(addresses, UriKind.Absolute, out var uri))
+            BoundPort = uri.Port;
+        _app = app;
+    }
+
+    private async Task HandleWebSocketAsync(HttpContext context)
+    {
+        if (!context.WebSockets.IsWebSocketRequest)
+        {
+            context.Response.StatusCode = 400;
+            return;
+        }
+        using var socket = await context.WebSockets.AcceptWebSocketAsync();
+        RegisteredDevice? current = null;
+        var buffer = new byte[64 * 1024];
+
+        try
+        {
+            while (socket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
+            {
+                using var ms = new MemoryStream();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await socket.ReceiveAsync(buffer, context.RequestAborted);
+                    if (result.MessageType == WebSocketMessageType.Close) return;
+                    if (ms.Length + result.Count > SignalingMessage.MaxMediaMessageBytes)
+                    {
+                        await SendRawAsync(socket, new SemaphoreSlim(1, 1), new SignalingMessage { Type = "error", Reason = "Message exceeds 4 MiB limit." }, context.RequestAborted);
+                        await socket.CloseAsync(WebSocketCloseStatus.MessageTooBig, "Too big", context.RequestAborted);
+                        return;
+                    }
+                    ms.Write(buffer, 0, result.Count);
+                }
+                while (!result.EndOfMessage);
+
+                var payload = ms.GetBuffer();
+                var totalBytes = (int)ms.Length;
+                var msg = JsonSerializer.Deserialize<SignalingMessage>(payload.AsSpan(0, totalBytes));
+                if (msg is null) continue;
+                if (msg.Type != "media_frame" && totalBytes > SignalingMessage.MaxMessageBytes)
+                {
+                    await SendRawAsync(socket, new SemaphoreSlim(1, 1), new SignalingMessage { Type = "error", Reason = "Message exceeds 64 KiB limit." }, context.RequestAborted);
+                    continue;
+                }
+
+                if (msg.Type == "register")
+                {
+                    current = await HandleRegisterAsync(socket, msg, context.RequestAborted);
+                    continue;
+                }
+                if (current is null)
+                {
+                    await SendRawAsync(socket, new SemaphoreSlim(1, 1), new SignalingMessage { Type = "error", Reason = "Device not registered." }, context.RequestAborted);
+                    continue;
+                }
+                await HandleAuthenticatedMessageAsync(current, msg, context.RequestAborted);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+        finally
+        {
+            if (current is not null)
+                _devices.TryRemove(new KeyValuePair<string, RegisteredDevice>(current.DeviceId, current));
+        }
+    }
+
+    private async Task<RegisteredDevice?> HandleRegisterAsync(WebSocket socket, SignalingMessage msg, CancellationToken ct)
+    {
+        var sendGate = new SemaphoreSlim(1, 1);
+        if (string.IsNullOrWhiteSpace(msg.DeviceId) || string.IsNullOrWhiteSpace(msg.PublicKey) || string.IsNullOrWhiteSpace(msg.Signature))
+        {
+            await SendRawAsync(socket, sendGate, new SignalingMessage { Type = "error", Reason = "Missing device credentials." }, ct);
+            return null;
+        }
+        if (Math.Abs(DateTimeOffset.UtcNow.ToUnixTimeSeconds() - msg.Timestamp) > 300)
+        {
+            await SendRawAsync(socket, sendGate, new SignalingMessage { Type = "error", Reason = "Registration timestamp expired." }, ct);
+            return null;
+        }
+        if (!DeviceIdentity.VerifyBase64(msg.PublicKey, $"register:{msg.DeviceId}:{msg.Timestamp}", msg.Signature))
+        {
+            await SendRawAsync(socket, sendGate, new SignalingMessage { Type = "error", Reason = "Invalid device signature." }, ct);
+            return null;
+        }
+        var device = new RegisteredDevice(msg.DeviceId, msg.PublicKey, socket, sendGate);
+        _devices[msg.DeviceId] = device;
+        await SendAsync(device, new SignalingMessage { Type = "registered", DeviceId = device.DeviceId }, ct);
+        return device;
+    }
+
+    private async Task HandleAuthenticatedMessageAsync(RegisteredDevice sender, SignalingMessage msg, CancellationToken ct)
+    {
+        CleanupExpired();
+        switch (msg.Type)
+        {
+            case "heartbeat":
+                sender.LastHeartbeat = DateTimeOffset.UtcNow;
+                await SendAsync(sender, new SignalingMessage { Type = "heartbeat_ack" }, ct);
+                break;
+
+            case "create_pairing":
+            {
+                var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToUpperInvariant();
+                _pairings[code] = new PairingTicket(code, sender.DeviceId, sender.PublicKey, DateTimeOffset.UtcNow.AddMinutes(5));
+                await SendAsync(sender, new SignalingMessage { Type = "pairing_created", PairingCode = code }, ct);
+                break;
+            }
+
+            case "pair_request":
+            {
+                if (IsRateLimited(sender.DeviceId))
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Rate limited due to failed pairing attempts." }, ct);
+                    break;
+                }
+                if (string.IsNullOrWhiteSpace(msg.PairingCode) || !_pairings.TryRemove(msg.PairingCode.Trim().ToUpperInvariant(), out var ticket) || ticket.ExpiresAt < DateTimeOffset.UtcNow)
+                {
+                    RecordFailedPairing(sender.DeviceId);
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Invalid or expired pairing code." }, ct);
+                    break;
+                }
+                if (!_devices.TryGetValue(ticket.HostDeviceId, out var host))
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Host device is offline." }, ct);
+                    break;
+                }
+                var sessionId = Guid.NewGuid().ToString("N");
+                var fingerprint = DeviceIdentity.ComputeSessionFingerprint(host.PublicKey, sender.PublicKey, sessionId);
+                var session = new RelaySession(sessionId, host.DeviceId, host.PublicKey, sender.DeviceId, sender.PublicKey, DateTimeOffset.UtcNow.AddHours(4));
+                _sessions[sessionId] = session;
+
+                // Forward pairing request to host for explicit user confirmation; server never auto-authorizes.
+                await SendAsync(host, new SignalingMessage
+                {
+                    Type = "pair_incoming",
+                    SessionId = sessionId,
+                    TargetDeviceId = sender.DeviceId,
+                    PeerPublicKey = sender.PublicKey,
+                    SessionFingerprint = fingerprint
+                }, ct);
+                await SendAsync(sender, new SignalingMessage
+                {
+                    Type = "pair_pending",
+                    SessionId = sessionId,
+                    TargetDeviceId = host.DeviceId,
+                    PeerPublicKey = host.PublicKey,
+                    SessionFingerprint = fingerprint
+                }, ct);
+                break;
+            }
+
+            case "pair_response":
+            {
+                if (string.IsNullOrWhiteSpace(msg.SessionId) || !_sessions.TryGetValue(msg.SessionId, out var session) ||
+                    session.HostDeviceId != sender.DeviceId || session.Revoked)
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Unauthorized pairing response." }, ct);
+                    break;
+                }
+                session.Authorized = msg.Accepted;
+                if (!msg.Accepted) session.Revoked = true;
+                if (_devices.TryGetValue(session.ControllerDeviceId, out var controller))
+                {
+                    await SendAsync(controller, new SignalingMessage
+                    {
+                        Type = "pair_result",
+                        SessionId = session.SessionId,
+                        Accepted = msg.Accepted,
+                        Reason = msg.Reason
+                    }, ct);
+                }
+                break;
+            }
+
+            case "sdp_offer":
+            case "sdp_answer":
+            case "ice_candidate":
+            case "media_frame":
+            case "input_event":
+            {
+                if (string.IsNullOrWhiteSpace(msg.SessionId) || !_sessions.TryGetValue(msg.SessionId, out var session))
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Unknown session." }, ct);
+                    break;
+                }
+                if (!session.Authorized || session.Revoked || session.ExpiresAt < DateTimeOffset.UtcNow)
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Session is not authorized or has expired." }, ct);
+                    break;
+                }
+                if (sender.DeviceId != session.HostDeviceId && sender.DeviceId != session.ControllerDeviceId)
+                {
+                    // Reject cross-session forwarding attempts.
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Cross-session relay rejected." }, ct);
+                    break;
+                }
+                if (msg.Type == "ice_candidate" && Interlocked.Increment(ref session.CandidateCount) > SignalingMessage.MaxIceCandidatesPerSession)
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "ICE candidate limit exceeded." }, ct);
+                    break;
+                }
+                var peerId = sender.DeviceId == session.HostDeviceId ? session.ControllerDeviceId : session.HostDeviceId;
+                if (_devices.TryGetValue(peerId, out var peer))
+                {
+                    await SendAsync(peer, msg with { DeviceId = sender.DeviceId }, ct);
+                }
+                break;
+            }
+
+            case "session_revoke":
+            {
+                if (string.IsNullOrWhiteSpace(msg.SessionId) || !_sessions.TryGetValue(msg.SessionId, out var session)) break;
+                if (sender.DeviceId != session.HostDeviceId && sender.DeviceId != session.ControllerDeviceId) break;
+                session.Revoked = true;
+                session.Authorized = false;
+                var peerId = sender.DeviceId == session.HostDeviceId ? session.ControllerDeviceId : session.HostDeviceId;
+                if (_devices.TryGetValue(peerId, out var peer))
+                    await SendAsync(peer, new SignalingMessage { Type = "session_revoked", SessionId = session.SessionId, Reason = msg.Reason }, ct);
+                break;
+            }
+        }
+    }
+
+    private bool IsRateLimited(string deviceId)
+    {
+        if (!_failedPairings.TryGetValue(deviceId, out var tracker)) return false;
+        if (DateTimeOffset.UtcNow - tracker.WindowStart > TimeSpan.FromMinutes(1))
+        {
+            _failedPairings.TryRemove(deviceId, out _);
+            return false;
+        }
+        return tracker.Count >= 5;
+    }
+
+    private void RecordFailedPairing(string deviceId)
+    {
+        var tracker = _failedPairings.GetOrAdd(deviceId, _ => new FailedAttemptTracker());
+        lock (tracker)
+        {
+            if (DateTimeOffset.UtcNow - tracker.WindowStart > TimeSpan.FromMinutes(1))
+            {
+                tracker.WindowStart = DateTimeOffset.UtcNow;
+                tracker.Count = 1;
+            }
+            else
+            {
+                tracker.Count++;
+            }
+        }
+    }
+
+    private void CleanupExpired()
+    {
+        var now = DateTimeOffset.UtcNow;
+        foreach (var kv in _pairings)
+            if (kv.Value.ExpiresAt < now) _pairings.TryRemove(kv.Key, out _);
+        foreach (var kv in _sessions)
+            if (kv.Value.ExpiresAt < now || kv.Value.Revoked) _sessions.TryRemove(kv.Key, out _);
+    }
+
+    private static Task SendAsync(RegisteredDevice device, SignalingMessage msg, CancellationToken ct) =>
+        SendRawAsync(device.Socket, device.SendGate, msg, ct);
+
+    private static async Task SendRawAsync(WebSocket socket, SemaphoreSlim gate, SignalingMessage msg, CancellationToken ct)
+    {
+        if (socket.State != WebSocketState.Open) return;
+        var json = JsonSerializer.SerializeToUtf8Bytes(msg);
+        await gate.WaitAsync(ct);
+        try
+        {
+            if (socket.State == WebSocketState.Open)
+                await socket.SendAsync(json, WebSocketMessageType.Text, true, ct);
+        }
+        finally { gate.Release(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_app is null) return;
+        try { await _app.StopAsync(); }
+        finally { await _app.DisposeAsync(); _app = null; }
+    }
+}

@@ -28,9 +28,9 @@ internal static class ServiceDialogs
         return dialog;
     }
 
-    public static async Task<EditResult?> EditAsync(Window owner, PublishedServiceManager manager, PublishedService? service = null)
+    public static async Task<EditResult?> EditAsync(Window owner, PublishedServiceManager manager, PublishedService? service = null, PublishedServiceDefinition? template = null)
     {
-        var editor = new ServiceEditor(); editor.Load(service?.Definition);
+        var editor = new ServiceEditor(); editor.Load(service?.Definition ?? template);
         var dialog = Create(owner, LocalizationService.T("服务配置", "Service configuration"), editor, 640, 620);
         editor.CancelRequested += (_, _) => dialog.Close();
         editor.SaveRequested += (_, start) =>

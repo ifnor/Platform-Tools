@@ -1,0 +1,27 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.SystemServiceManagerControl">
+  <Grid Margin="24" RowDefinitions="*,Auto">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Spacing="14" Margin="0,0,12,16">
+        <TextBlock Text="服务端管理" FontSize="24" FontWeight="SemiBold"/>
+        <Button x:Name="FtpButton" Content="FTP…" Click="Ftp_Click" HorizontalAlignment="Left"/>
+        <ComboBox x:Name="ServiceBox" SelectedIndex="0" SelectionChanged="Service_Changed" HorizontalAlignment="Stretch"><ComboBoxItem Content="OpenSSH 服务端"/><ComboBoxItem Content="远程桌面 RDP"/></ComboBox>
+        <TextBlock x:Name="DescriptionText" Classes="muted" TextWrapping="Wrap"/>
+        <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+        <WrapPanel>
+          <Button x:Name="RefreshButton" Content="刷新状态" Click="Refresh_Click" Margin="0,0,8,8"/>
+          <Button x:Name="InstallButton" Content="安装服务端" Click="Install_Click" Margin="0,0,8,8" IsEnabled="False"/>
+          <Button x:Name="StartButton" Content="启动系统服务" Click="Start_Click" Margin="0,0,8,8" IsEnabled="False"/>
+          <Button x:Name="StopButton" Content="停止系统服务" Click="Stop_Click" Margin="0,0,8,8" IsEnabled="False"/>
+        </WrapPanel>
+        <TextBlock Text="执行前显示来源、影响和操作计划。修改系统需要管理员权限；系统服务不会随应用退出或 CF 映射停止而关闭。" Classes="muted" TextWrapping="Wrap"/>
+        <TextBlock x:Name="ConnectionHintText" Classes="muted" TextWrapping="Wrap"/>
+        <Button x:Name="PublishButton" Content="创建映射" Click="Publish_Click" HorizontalAlignment="Left" IsEnabled="False"/>
+        <ProgressBar x:Name="BusyProgress" IsIndeterminate="True" IsVisible="False" Height="4"/>
+        <TextBlock x:Name="ElapsedText" Classes="muted" TextWrapping="Wrap"/>
+        <TextBlock x:Name="MessageText" Foreground="#D57A31" TextWrapping="Wrap"/>
+        <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" FontSize="12"/>
+      </StackPanel>
+    </ScrollViewer>
+    <Button Grid.Row="1" x:Name="CloseButton" Content="关闭" Click="Close_Click" HorizontalAlignment="Right"/>
+  </Grid>
+</UserControl>

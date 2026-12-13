@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -39,12 +40,29 @@ public partial class PublishView : UserControl
         if (_manager.LoadError is not null) MessageText.Text = _manager.LoadError;
     }
     private void AccountSettings_Click(object? sender, RoutedEventArgs e) => SettingsRequested?.Invoke(this, EventArgs.Empty);
+    private async void ManageServer_Click(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner) return;
+        var content = new SystemServiceManagerControl();
+        var dialog = ServiceDialogs.Create(owner, LocalizationService.T("服务端管理", "Server management"), content, 680, 640);
+        dialog.Closing += (_, args) => { if (content.IsBusy) args.Cancel = true; };
+        content.CloseRequested += (_, publish) => dialog.Close(publish);
+        dialog.Opened += async (_, _) => await content.RefreshAsync();
+        if (await dialog.ShowDialog<string?>(owner) is { } protocol)
+        {
+            var result = await ServiceDialogs.EditAsync(owner, _manager, template: new PublishedServiceDefinition
+                { Name = protocol.ToUpperInvariant(), Protocol = protocol, LocalAddress = $"{protocol}://127.0.0.1:{content.OriginPort}",
+                    SuggestedPort = ServiceProtocols.Find(protocol)!.ClientPort, IsQuick = false });
+            if (result?.Start == true) await StartSavedAsync(result.Service);
+        }
+    }
     private async void Add_Click(object? sender, RoutedEventArgs e)
     {
         if (TopLevel.GetTopLevel(this) is not Window owner) return;
         var result = await ServiceDialogs.EditAsync(owner, _manager);
-        if (result?.Start == true) await StartAsync(result.Service);
+        if (result?.Start == true) await StartSavedAsync(result.Service);
     }
+    private Task StartSavedAsync(PublishedService item) => item.HasBuiltInService ? _manager.StartLocalAsync(item) : StartAsync(item);
     private async Task StartAsync(PublishedService item)
     {
         string? token = null;
@@ -72,11 +90,16 @@ public partial class PublishView : UserControl
         {
             switch (e.Action)
             {
+                case "StartLocal": await _manager.StartLocalAsync(item); break;
+                case "PreviewLocal":
+                    if (item.CanPreviewLocal) Process.Start(new ProcessStartInfo(item.LocalAddress) { UseShellExecute = true });
+                    break;
                 case "Start": await StartAsync(item); break;
+                case "StopTunnel": await _manager.StopTunnelAsync(item); break;
                 case "Stop": await _manager.StopAsync(item); break;
                 case "Edit":
                     var result = await ServiceDialogs.EditAsync(owner, _manager, item);
-                    if (result?.Start == true) await StartAsync(result.Service);
+                    if (result?.Start == true) await StartSavedAsync(result.Service);
                     break;
                 case "Copy":
                     if (owner.Clipboard is { } clipboard) { await clipboard.SetTextAsync(item.PublicAddress); MessageText.Text = LocalizationService.T("地址已复制。", "Address copied."); }

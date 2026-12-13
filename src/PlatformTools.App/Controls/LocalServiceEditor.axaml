@@ -1,0 +1,23 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.LocalServiceEditor">
+  <StackPanel Spacing="10">
+    <TextBlock Text="本地服务来源"/>
+    <ComboBox x:Name="SourceBox" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Source_Changed">
+      <ComboBoxItem Content="已有服务"/><ComboBoxItem Content="创建 HTTP 服务"/><ComboBoxItem Content="创建 HTTPS 服务"/>
+    </ComboBox>
+    <StackPanel x:Name="BuiltInOptions" IsVisible="False" Spacing="10">
+      <TextBlock Text="先启动本地服务，再按需发布。仅监听本机；停止或退出应用会关闭服务，原文件保留。" Classes="muted" TextWrapping="Wrap"/>
+      <TextBlock Text="本地监听端口"/>
+      <WrapPanel><NumericUpDown x:Name="PortBox" Minimum="1024" Maximum="65535" Value="8787" Width="160" Margin="0,0,10,6"/><Button Content="选择可用端口" Click="ChoosePort_Click"/></WrapPanel>
+      <TextBlock Text="网站目录（可选）"/>
+      <TextBox x:Name="FolderBox" PlaceholderText="留空启动空 HTTP 服务；或输入目录的绝对路径"/>
+      <Button Content="选择目录" Click="ChooseFolder_Click" HorizontalAlignment="Left"/>
+      <TextBlock Text="仅提供指定目录的静态文件和 index.html；不生成页面，不列出目录，不提供上传。未指定目录时，根路径返回 204。已有 API 请使用已有服务映射。" Classes="muted" TextWrapping="Wrap"/>
+      <StackPanel x:Name="TlsOptions" IsVisible="False" Spacing="8">
+        <TextBlock Text="PEM 证书路径"/><TextBox x:Name="CertificateBox"/>
+        <TextBlock Text="PEM 私钥路径"/><TextBox x:Name="PrivateKeyBox"/>
+        <TextBlock Text="证书与私钥必须位于网站目录之外。使用未加密 PEM 私钥；配置仅保存路径。客户端和 CF 需信任证书，证书需包含 127.0.0.1，不会跳过 TLS 校验。仅需公网 HTTPS 时，可创建 HTTP 服务，由 CF 提供公网 HTTPS。" Classes="muted" TextWrapping="Wrap"/>
+      </StackPanel>
+    </StackPanel>
+    <TextBlock x:Name="NoticeText" Foreground="#D57A31" TextWrapping="Wrap"/>
+  </StackPanel>
+</UserControl>

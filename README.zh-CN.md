@@ -42,6 +42,40 @@ Windows ARM64 包中使用官方 x64 `cloudflared`，依赖 Windows 11 ARM64 的
 
 顶部账户状态也可以打开账户设置。**刷新状态** 会验证已保存的凭据；网络验证失败不会删除凭据。
 
+### 没有本地服务？创建 HTTP / HTTPS 服务
+
+在 **发布服务 → 新增服务 → 本地服务来源** 中选择 **创建 HTTP 服务** 或 **创建 HTTPS 服务**，选择端口，按需指定网站目录。服务仅监听 `127.0.0.1`；未指定目录时，根路径返回 HTTP 204（无内容），浏览器不会显示页面。指定目录后按原样提供静态文件和 `index.html`，支持正确的 MIME 类型、HEAD 和下载续传。应用不生成网页、不列出目录、不提供上传，也不执行 PHP 等脚本或后端 API。
+
+点击 **保存并启动本地** 后显示 **仅本地运行**。随后点击 **发布到公网** 才会建立 CF 隧道。当前发布操作会重启本地监听，已有请求可能中断。只需要公网 HTTPS 时，选择本地 HTTP 即可，由 CF 提供公网 HTTPS。原有 API 或 Web 应用仍通过 **已有服务** 映射。
+
+本地 HTTPS 需要指定 PEM 证书和未加密 PEM 私钥的绝对路径，两者必须位于网站目录之外。配置只保存路径，不保存密钥内容。客户端与 CF 必须信任该证书，证书 SAN 需要匹配 `127.0.0.1`；不会自动跳过 TLS 校验。隐藏文件、点文件、符号链接和目录联接不提供访问。网站目录内的其余文件可通过路径访问，请仅选择用于公开服务的内容目录。
+
+停止、删除条目或退出应用会关闭本地监听和隧道，原文件保留；重启应用后不会自动启动。旧预览版的测试页迁移为空 HTTP 服务，文件分享迁移为静态 HTTP 服务并关闭上传。
+
+CLI 同样支持启动服务，Ctrl+C 停止；需要发布时在另一个终端执行 `publish`：
+
+```bash
+./platform-tools serve --protocol http --port 8080 --root /srv/site
+./platform-tools serve --protocol https --port 8443 --cert /secure/cert.pem --key /secure/key.pem
+./platform-tools publish --url http://localhost:8080
+```
+
+### 安装和管理 SSH / RDP 服务端
+
+进入 **发布服务 → 服务端管理 → OpenSSH 服务端**，检测系统 OpenSSH 的安装和运行状态。缺失时可查看安装计划并安装；已安装时可启动、停止，运行后通过 **创建映射** 进入原有发布流程。Windows 使用系统可选功能，Ubuntu/Debian 使用系统 APT 源，需要管理员权限。系统服务使用现有账号和配置，不随应用退出或 CF 映射停止而关闭；停止它可能影响其他 SSH/SFTP 用户。
+
+CLI 支持 `service --type ssh --action status|install|start|stop`。安装/启停默认只显示计划，在管理员终端或 `sudo` 下加 `--apply` 才执行。详情和验证范围见 [SSH 服务端管理](docs/SSH_SERVER.md)。
+
+在同一管理窗口选择 **远程桌面 RDP**，或使用 `service --type rdp`。Windows 检测版本、端口、连接策略和 NLA；启用时要求 NLA，停用仅禁止新连接，保留现有会话和防火墙配置。Ubuntu/Debian 支持按需安装 xrdp 与 xorgxrdp，桌面环境需另行配置。详情见 [RDP 服务管理](docs/RDP_SERVER.md)；真实桌面登录仍待验收。
+
+### 本地 FTP 服务
+
+进入 **发布服务 → 服务端管理 → FTP…**，按需安装经过固定 SHA256 校验的 rclone，配置独立账号、目录和被动端口后启动。默认只读，可显式允许写入、覆盖和删除。仅监听本机 `127.0.0.1`，密码不保存；关闭管理窗口后继续运行，退出应用会停止。
+
+CLI：`ftp --action install --apply` 安装依赖，`ftp --action start --root /srv/ftp --user alice` 启动；密码从 `PLATFORMTOOLS_FTP_PASSWORD` 环境变量读取。FTP 需要额外数据通道，当前不提供单端口 CF 发布。FTPS 尚未通过兼容性测试，未开放。详情见 [FTP 服务管理](docs/FTP_SERVER.md)。
+
+自建 P2P 远程控制仍在[服务化待办](todo.md)中。
+
 ### 连接 SSH、RDP、SMB 和 TCP
 
 在 **连接服务** 页面导入 `.ptlink` 文件或分享码，选择本地端口后点击 **开始连接**。应用只监听 `127.0.0.1`，并确认监听端口属于本次启动的 cloudflared 进程后，才显示“本地代理已就绪”。检测不会主动向代理发送连接，避免仅因就绪检查就触发 Access 认证。

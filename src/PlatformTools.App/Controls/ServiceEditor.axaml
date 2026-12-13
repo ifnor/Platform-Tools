@@ -1,11 +1,12 @@
-<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.ServiceEditor">
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:PlatformTools.App.Controls" x:Class="PlatformTools.App.Controls.ServiceEditor">
   <Grid RowDefinitions="*,Auto" Margin="24">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel Spacing="16" Margin="0,0,12,16">
         <TextBlock Text="服务配置" FontSize="24" FontWeight="SemiBold"/>
         <StackPanel Spacing="6"><TextBlock Text="服务名称"/><TextBox x:Name="NameBox" PlaceholderText="例如 前端预览" MaxLength="100"/></StackPanel>
+        <c:LocalServiceEditor x:Name="LocalSourceEditor" SourceChanged="LocalSource_Changed"/>
         <StackPanel Spacing="6"><TextBlock Text="服务类型"/><ComboBox x:Name="ProtocolBox" SelectedIndex="0" SelectionChanged="Protocol_Changed" HorizontalAlignment="Stretch"><ComboBoxItem Content="HTTP / HTTPS（网页或 API）"/><ComboBoxItem Content="SSH"/><ComboBoxItem Content="远程桌面 RDP"/><ComboBoxItem Content="数据库 / TCP"/><ComboBoxItem Content="SMB 文件共享"/></ComboBox></StackPanel>
-        <StackPanel Spacing="6"><TextBlock Text="本地服务地址"/><TextBox x:Name="LocalUrlBox" Text="http://localhost:8080" PlaceholderText="例如 8080 或 http://localhost:8080"/></StackPanel>
+        <StackPanel x:Name="ExistingAddressPanel" Spacing="6"><TextBlock Text="本地服务地址"/><TextBox x:Name="LocalUrlBox" Text="http://localhost:8080" PlaceholderText="例如 8080 或 http://localhost:8080"/></StackPanel>
         <StackPanel x:Name="TcpOptions" IsVisible="False" Spacing="6"><TextBlock Text="TCP 预设"/><ComboBox x:Name="TcpPresetBox" SelectionChanged="Preset_Changed" HorizontalAlignment="Stretch"/></StackPanel>
         <Button x:Name="CheckOriginButton" Content="检测源站端口" Click="CheckOrigin_Click" HorizontalAlignment="Left"/>
         <TextBlock x:Name="OriginStatusText" Classes="muted" TextWrapping="Wrap"/>
@@ -30,7 +31,7 @@
     <WrapPanel Grid.Row="1" HorizontalAlignment="Right">
       <Button Classes="quiet" Content="取消" Click="Cancel_Click" Margin="0,0,10,0"/>
       <Button Classes="secondary" Content="保存" Click="Save_Click" Margin="0,0,10,0"/>
-      <Button Classes="primary" Content="保存并启动" Click="SaveStart_Click"/>
+      <Button x:Name="SaveStartButton" Classes="primary" Content="保存并启动" Click="SaveStart_Click"/>
     </WrapPanel>
   </Grid>
 </UserControl>

@@ -25,8 +25,11 @@
       </Border>
       <WrapPanel>
         <Button Classes="quiet" Content="检测源站端口" Tag="Probe" Click="Action_Click" IsEnabled="{Binding CanProbeOrigin}" Margin="0,0,4,4"/>
-        <Button Classes="primary" Content="启动" Tag="Start" Click="Action_Click" IsEnabled="{Binding CanStart}" Margin="0,0,8,4"/>
-        <Button Classes="secondary" Content="停止" Tag="Stop" Click="Action_Click" IsEnabled="{Binding CanStop}" Margin="0,0,8,4"/>
+        <Button Classes="secondary" Content="启动本地服务" Tag="StartLocal" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanStartLocal}" Margin="0,0,8,4"/>
+        <Button Classes="quiet" Content="本地预览" Tag="PreviewLocal" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanPreviewLocal}" Margin="0,0,8,4"/>
+        <Button Classes="primary" Content="{Binding StartLabel}" Tag="Start" Click="Action_Click" IsEnabled="{Binding CanStart}" Margin="0,0,8,4"/>
+        <Button Classes="secondary" Content="断开隧道" Tag="StopTunnel" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanStopTunnel}" Margin="0,0,8,4"/>
+        <Button Classes="secondary" Content="{Binding StopLabel}" Tag="Stop" Click="Action_Click" IsEnabled="{Binding CanStop}" Margin="0,0,8,4"/>
         <Button Classes="secondary" Content="复制地址" Tag="Copy" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,8,4"/>
         <Button Classes="quiet" Content="编辑" Tag="Edit" Click="Action_Click" IsEnabled="{Binding CanEdit}" Margin="0,0,4,4"/>
         <Button Classes="quiet" Content="日志" Tag="Log" Click="Action_Click" Margin="0,0,4,4"/>

@@ -18,6 +18,7 @@ public partial class ServiceEditor : UserControl
     {
         _loading = true;
         _definition = definition ?? new PublishedServiceDefinition();
+        LocalSourceEditor.Load(_definition);
         NameBox.Text = _definition.Name;
         ProtocolBox.SelectedIndex = _definition.Protocol switch { "ssh" => 1, "rdp" => 2, "tcp" => 3, "smb" => 4, _ => 0 };
         LocalUrlBox.Text = _definition.LocalAddress;
@@ -32,7 +33,7 @@ public partial class ServiceEditor : UserControl
         _loading = false;
         UpdateVisibility();
     }
-    public PublishedServiceDefinition Read() => _definition with
+    public PublishedServiceDefinition Read() => LocalSourceEditor.Apply(_definition with
     {
         Name = NameBox.Text ?? "", LocalAddress = LocalUrlBox.Text ?? "",
         Protocol = ProtocolBox.SelectedIndex switch { 1 => "ssh", 2 => "rdp", 3 => "tcp", 4 => "smb", _ => LocalUrlBox.Text?.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true ? "https" : "http" },
@@ -41,12 +42,19 @@ public partial class ServiceEditor : UserControl
         AllowedEmails = (AllowedEmailsBox.Text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
         SuggestedPort = (int)(SuggestedPortBox.Value ?? 8080),
         ClientPreset = ProtocolBox.SelectedIndex == 3 && TcpPresetBox.SelectedIndex > 0 ? ServiceProtocols.TcpPresets[TcpPresetBox.SelectedIndex].Id : null
-    };
+    });
     public void ShowError(string message) => ErrorText.Text = message;
     private void Save_Click(object? sender, RoutedEventArgs e) => SaveRequested?.Invoke(this, false);
     private void SaveStart_Click(object? sender, RoutedEventArgs e) => SaveRequested?.Invoke(this, true);
     private void Cancel_Click(object? sender, RoutedEventArgs e) => CancelRequested?.Invoke(this, EventArgs.Empty);
     private void Mode_Changed(object? sender, RoutedEventArgs e) => UpdateVisibility();
+    private void LocalSource_Changed(object? sender, EventArgs e)
+    {
+        if (_loading || ProtocolBox is null) return;
+        if (LocalSourceEditor.IsBuiltIn) ProtocolBox.SelectedIndex = 0;
+        OriginStatusText.Text = "";
+        UpdateVisibility();
+    }
     private void AccessMode_Changed(object? sender, SelectionChangedEventArgs e) => UpdateVisibility();
     private void Protocol_Changed(object? sender, SelectionChangedEventArgs e)
     {
@@ -61,6 +69,10 @@ public partial class ServiceEditor : UserControl
     private void UpdateVisibility()
     {
         if (_loading || NamedOptions is null || AccessOptions is null || QuickMode is null) return;
+        ProtocolBox.IsEnabled = !LocalSourceEditor.IsBuiltIn;
+        ExistingAddressPanel.IsVisible = !LocalSourceEditor.IsBuiltIn;
+        CheckOriginButton.IsVisible = !LocalSourceEditor.IsBuiltIn;
+        SaveStartButton.Content = LocalSourceEditor.IsBuiltIn ? LocalizationService.T("保存并启动本地", "Save and start locally") : LocalizationService.T("保存并启动", "Save and start");
         QuickMode.IsEnabled = ProtocolBox.SelectedIndex == 0;
         NamedOptions.IsVisible = NamedMode.IsChecked == true;
         QuickHint.IsVisible = !NamedOptions.IsVisible;

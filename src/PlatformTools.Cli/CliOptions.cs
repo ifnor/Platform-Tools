@@ -7,12 +7,17 @@ internal sealed class CliUsageException(string message) : Exception(message);
 internal sealed class CliOptions
 {
     private static readonly HashSet<string> Flags = new(StringComparer.Ordinal)
-        { "help", "version", "quick", "protected", "check", "show-auth-url" };
+        { "help", "version", "quick", "protected", "check", "show-auth-url", "apply", "writable" };
     private static readonly string[] Globals = ["help", "data-dir", "cloudflared", "lang"];
     private static readonly Dictionary<string, string[]> Commands = new(StringComparer.Ordinal)
     {
         ["help"] = ["version"], ["version"] = [], ["login"] = [], ["doctor"] = [],
         ["publish"] = ["name", "protocol", "url", "quick", "hostname", "tunnel", "port", "preset", "protected", "emails", "account-id", "export", "check"],
+        ["serve"] = ["protocol", "port", "root", "cert", "key", "check"],
+        ["service"] = ["type", "action", "apply"],
+        ["local-service"] = ["action", "id", "name", "type", "port", "root", "cert", "key", "user", "passive-ports", "writable", "apply"],
+        ["signal-server"] = ["port", "bind"],
+        ["ftp"] = ["action", "apply", "root", "user", "port", "passive-ports", "writable", "check"],
         ["connect"] = ["file", "code", "port", "user", "share", "show-auth-url"],
         ["inspect"] = ["file", "code"]
     };
@@ -71,6 +76,7 @@ internal sealed class CliOptions
     {
         var url = Required("url");
         var protocol = Get("protocol") ?? (url.Contains("://") ? url[..url.IndexOf("://", StringComparison.Ordinal)].ToLowerInvariant() : "http");
+        if (protocol is "ftp" or "ftps") throw new CliUsageException("FTP needs separate control and data connections; a single Cloudflare TCP mapping is not supported. Use the local ftp command.");
         var definition = ServiceProtocols.Find(protocol) ?? throw new CliUsageException("Unknown protocol; use http, https, ssh, rdp, smb or tcp.");
         var quick = Has("quick") || !Has("hostname");
         if (Has("quick") && Has("hostname")) throw new CliUsageException("Use either --quick or --hostname.");
@@ -89,6 +95,36 @@ internal sealed class CliOptions
                 ClientPreset = Get("preset"), ProtectedAccess = Has("protected"), AccountId = Get("account-id") ?? "",
                 AllowedEmails = (Get("emails") ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
             }.NormalizeAndValidate([]);
+        }
+        catch (ArgumentException ex) { throw new CliUsageException(ex.Message); }
+    }
+
+    public PublishedServiceDefinition LocalService()
+    {
+        var protocol = Get("protocol") ?? "http";
+        if (protocol is not ("http" or "https")) throw new CliUsageException("serve currently supports http and https only.");
+        if (protocol == "http" && (Has("cert") || Has("key"))) throw new CliUsageException("--cert and --key require --protocol https.");
+        try
+        {
+            return new PublishedServiceDefinition
+            {
+                Name = "Local " + protocol.ToUpperInvariant(), Protocol = protocol, LocalServiceKind = protocol,
+                LocalAddress = $"{protocol}://127.0.0.1:{Port(protocol == "http" ? 8080 : 8443)}",
+                SharedDirectory = Get("root") is { } root ? Path.GetFullPath(root) : "",
+                CertificatePath = Get("cert") is { } cert ? Path.GetFullPath(cert) : "",
+                PrivateKeyPath = Get("key") is { } key ? Path.GetFullPath(key) : ""
+            }.NormalizeAndValidate([]);
+        }
+        catch (ArgumentException ex) { throw new CliUsageException(ex.Message); }
+    }
+
+    public LocalFtpOptions FtpService()
+    {
+        var range = (Get("passive-ports") ?? "30000-30009").Split('-');
+        if (range.Length != 2 || !int.TryParse(range[0], out var first) || !int.TryParse(range[1], out var last)) throw new CliUsageException("--passive-ports requires START-END.");
+        try
+        {
+            return new LocalFtpOptions(Path.GetFullPath(Required("root")), Required("user"), Port(2121), first, last, Has("writable")).Validate();
         }
         catch (ArgumentException ex) { throw new CliUsageException(ex.Message); }
     }

@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     private readonly HomeView _home = new();
     private readonly PublishView _publish = new();
     private readonly ConnectView _connect = new();
+    private readonly RemoteControlView _remote = new();
     private readonly SettingsView _settings = new();
     private bool _allowClose;
     private bool _confirmingClose;
@@ -24,10 +25,10 @@ public partial class MainWindow : Window
         _home.PublishRequested += (_, _) => Navigate(_publish, PublishButton);
         _home.ConnectRequested += (_, _) => Navigate(_connect, ConnectButton);
         _publish.SettingsRequested += (_, _) => Navigate(_settings, SettingsButton);
-        _settings.LanguageChanged += (_, english) => { LocalizationService.SetLanguage(english, this, _home, _publish, _connect, _settings); PublishedServiceManager.Current.RefreshLabels(); _connect.Refresh(); RenderAccountState(); };
+        _settings.LanguageChanged += (_, english) => { LocalizationService.SetLanguage(english, this, _home, _publish, _connect, _remote, _settings); PublishedServiceManager.Current.RefreshLabels(); _connect.Refresh(); RenderAccountState(); };
         var saved = AppSettingsService.Current.Settings;
         var useEnglish = saved.Language == "en" || (saved.Language == "system" && !System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", System.StringComparison.OrdinalIgnoreCase));
-        LocalizationService.SetLanguage(useEnglish, this, _home, _publish, _connect, _settings);
+        LocalizationService.SetLanguage(useEnglish, this, _home, _publish, _connect, _remote, _settings);
         if (Application.Current is { } app && saved.Theme != "system") app.RequestedThemeVariant = saved.Theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
         CloudflareAccountService.Current.Changed += AccountChanged;
         Closing += ConfirmClosing;
@@ -48,12 +49,14 @@ public partial class MainWindow : Window
         _confirmingClose = true;
         try
         {
-            if ((PublishedServiceManager.Current.HasActive || _connect.HasActive) && !await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("退出程序", "Exit application"),
+            if ((PublishedServiceManager.Current.HasActive || _connect.HasActive || LocalFtpManager.Current.HasActive || _remote.HasActive) && !await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("退出程序", "Exit application"),
                 LocalizationService.T("仍有发布服务或客户端连接正在运行。退出会停止这些连接，是否继续？", "Published services or client connections are active. Exiting will stop them. Continue?"),
                 LocalizationService.T("退出并停止", "Stop and exit"))) return;
             IsEnabled = false;
             await _publish.StopAllAsync();
             await _connect.StopAllAsync();
+            await LocalFtpManager.Current.StopAsync();
+            await _remote.StopAllAsync();
             _allowClose = true;
             Close();
         }
@@ -75,6 +78,8 @@ public partial class MainWindow : Window
             CloudflareAccountService.Current.Cancel();
             await _publish.StopAllAsync();
             await _connect.StopAllAsync();
+            await LocalFtpManager.Current.StopAsync();
+            await _remote.StopAllAsync();
             AppUpdateInstaller.Launch(planPath);
             _allowClose = true;
             Close();
@@ -98,6 +103,7 @@ public partial class MainWindow : Window
     private void Home_Click(object? sender, RoutedEventArgs e) => Navigate(_home, HomeButton);
     private void Publish_Click(object? sender, RoutedEventArgs e) => Navigate(_publish, PublishButton);
     private void Connect_Click(object? sender, RoutedEventArgs e) => Navigate(_connect, ConnectButton);
+    private void Remote_Click(object? sender, RoutedEventArgs e) => Navigate(_remote, RemoteButton);
     private void Settings_Click(object? sender, RoutedEventArgs e) => Navigate(_settings, SettingsButton);
 
     private void Navigate(Control page, Button active)
@@ -105,7 +111,7 @@ public partial class MainWindow : Window
         PageHost.Content = page;
         LocalizationService.Apply(page);
         if (ReferenceEquals(page, _connect)) _connect.Refresh();
-        foreach (var button in new[] { HomeButton, PublishButton, ConnectButton, SettingsButton }) button.Classes.Remove("active");
+        foreach (var button in new[] { HomeButton, PublishButton, ConnectButton, RemoteButton, SettingsButton }) button.Classes.Remove("active");
         active.Classes.Add("active");
     }
 

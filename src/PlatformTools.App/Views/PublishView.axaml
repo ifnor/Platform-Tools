@@ -10,7 +10,7 @@
         <Border Grid.Column="2" Classes="surface" Padding="18,14" CornerRadius="12"><StackPanel Spacing="6"><TextBlock Text="运行中" Classes="eyebrow"/><TextBlock x:Name="RunningCountText" Text="0" FontSize="25" FontWeight="SemiBold" Foreground="#36B58B"/></StackPanel></Border>
         <Border Grid.Column="4" Classes="surface" Padding="18,14" CornerRadius="12"><StackPanel Spacing="6"><TextBlock Text="异常" Classes="eyebrow"/><TextBlock x:Name="FailedCountText" Text="0" FontSize="25" FontWeight="SemiBold" Foreground="#D57A31"/></StackPanel></Border>
       </Grid>
-      <Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SummaryText" Classes="muted" FontSize="12" VerticalAlignment="Center"/><Button Grid.Column="1" Classes="quiet" Content="账号设置" Click="AccountSettings_Click"/></Grid>
+      <Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SummaryText" Classes="muted" FontSize="12" VerticalAlignment="Center"/><WrapPanel Grid.Column="1"><Button Classes="quiet" Content="服务端管理" Click="ManageServer_Click"/><Button Classes="quiet" Content="账号设置" Click="AccountSettings_Click"/></WrapPanel></Grid>
       <TextBlock x:Name="MessageText" Foreground="#D57A31" TextWrapping="Wrap" IsVisible="False"/>
     </StackPanel>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">

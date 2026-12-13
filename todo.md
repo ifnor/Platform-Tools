@@ -1,4 +1,99 @@
-# 非 HTTP/HTTPS 映射完善计划
+# Platform Tools 服务化计划
+
+最新范围确认：2026-10-07。提供服务，不开发具体测试页、文件分享页或业务网站。用户确认缺少服务时按需下载依赖、安装和启动；远程控制采用自建系统、P2P 模式，不以 VNC 或 RustDesk 替代。
+
+## 当前实现边界
+
+| 服务 | 当前能力 | 本轮之后仍需实现 |
+| --- | --- | --- |
+| HTTP / HTTPS | 本地服务启动/停止、可选静态目录、原生 TLS、GUI 与 CLI；已有 CF 发布链路 | 本地运行转公网发布时不重启监听；Linux/macOS 实机验证 |
+| FTP / FTPS | Windows/Linux 本机 FTP、固定 rclone 依赖按需安装与校验、GUI/CLI、独立账号/目录/读写权限与端口；x64 双平台传输实测 | FTPS 兼容性、局域网/P2P 多通道访问、多账号/连接数、升级管理与 ARM64 验收 |
+| SSH / SFTP | 已有 CF 映射；新增 Windows/Ubuntu/Debian 系统服务检测、安装计划、提权安装/启停、GUI 与 CLI | 干净系统安装及登录验收；主机密钥/登录策略管理和独立实例 |
+| 远程桌面 RDP | Windows 版本/端口/NLA/策略检测与连接开关；Ubuntu/Debian xrdp 安装计划和启停；GUI/CLI | Linux 桌面配置、账号权限管理、真实安装与交互登录验收 |
+| 自建 P2P 远程控制 | 尚未实现 | 自建信令、端点身份/配对、ICE 直连、中继、桌面采集/编码与输入控制 |
+
+下面的未勾选项是开发任务，不能当作已支持功能。原有“映射已有服务”和“本应用启动服务”必须分别验收。
+
+## A. HTTP/S 服务化（本轮）
+
+- [x] 移除自动生成的测试页、文件列表/搜索/上传页面及上传处理器。
+- [x] HTTP 服务仅监听回环；目录可选。空服务根路径返回 204，静态目录按原样提供文件和 index.html，无目录索引。
+- [x] 支持 MIME 类型、HEAD、Range 和 If-Range；保留路径越界、隐藏文件、符号链接及目录联接限制。
+- [x] 本地 HTTPS 使用用户提供的 PEM 证书与私钥，不绕过客户端或 CF 的证书校验；私钥不得位于网站根目录。
+- [x] 复用 LocalServiceEditor、ServiceEditor、ServiceDialogs 与 PublishedServiceManager，保留本地启动、停止、日志和显式发布流程。
+- [x] CLI 新增 serve，可独立于 CF 启动 HTTP/S，并通过 Ctrl+C 释放监听。
+- [x] 旧预览版 test-page/files 配置迁移，目录和原文件保留，关闭旧上传能力。
+- [x] 发布本地服务时复用监听实例，断开隧道与停止服务分别控制。
+- [ ] Linux/macOS 上验证 HTTPS、信号退出及 GUI 交互。
+
+## B. 统一服务端管理与按需安装
+
+阶段进展：SSH/RDP 已抽取共用 SystemServiceProvider 与 SystemServiceManagerControl，复用检测、计划、提权、串行执行及操作后复查；系统安装显示等待计时。下列完整多服务模型、卸载与升级能力仍未全部完成。
+
+- [x] 拆分 LocalServiceDefinition 与 PublishedServiceDefinition：本地服务不依赖 Cloudflare 登录、域名或隧道；一个发布配置引用一个本地服务 ID（已新增 `LocalServiceDefinition`、`LocalServiceStore` 与 `PublishedServiceDefinition.LocalServiceId` 迁移支持；GUI 仍保留兼容编辑器待后续切换）。
+- [x] 定义 ILocalServiceProvider：检测能力/依赖、生成安装计划、安装、验证配置、启动、查询状态、停止、卸载。
+- [x] 明确进程归属：应用启动的独立进程由应用回收；已有系统服务不随退出/删条目被停用或卸载。
+- [x] 将依赖状态与服务状态分开：未安装/安装中/已安装/安装失败，以及停止/启动中/运行/停止中/失败。
+- [ ] 依赖清单记录 OS、架构、固定版本、官方来源、SHA256/签名、许可证、启动参数及升级策略。
+- [x] 复用现有 GitHub 原站加镜像回退逻辑；仅改下载通道，不降低内容校验。下载写临时目录，校验后原子替换；取消/失败保持原版本可用（`RcloneDependency.UpgradeAsync` 已实现临时目录校验、原子替换与失败回滚）。
+- [x] Windows 安装或启停系统服务按操作请求 UAC；Linux 通过受控提权入口。拒绝或取消保持状态一致，不要求整个 GUI 长期以管理员运行。
+- [x] 安装前展示具体软件、版本、权限及系统改动。已有依赖先检测/复用，避免覆盖用户配置。
+- [x] 账号、密钥和私钥使用系统凭据库或用户专属权限存储，不放入分享码、命令参数或日志（已新增 `SecretStore`：Windows DPAPI 用户加密 / Unix `0600`）。
+- [x] GUI 和 CLI 共用服务管理核心，CLI 提供 list/create/install/start/stop/status/logs/remove（已新增 `local-service` 命令与 `LocalServiceManager` 核心）。
+- [ ] 验收：无服务的干净 Windows/Ubuntu，安装→启动→真实业务连接→停止→重启→升级失败回滚；覆盖端口占用和取消安装。
+
+## C. FTP / FTPS 服务
+
+- [x] 固定 rclone 1.75.1（MIT）及四个平台包的大小/SHA256，复用原站 + 四镜像；Windows/Linux x64 下载、校验、启动和实际传输通过。ARM64 原生验收另列。
+- [x] 单个独立账号、专用目录、默认只读和显式读写、控制端口、包含端点的被动端口范围；凭据不落盘、不进入命令参数，仅回环监听。
+- [x] 多账号、连接数限制、上传配额、原子上传及上传续传（已新增 `ManagedFtpServer` 与 `FtpAccountOptions`）。
+- [x] FTPS 证书配置与 FTP/SFTP 类型明确区分，不能用 SFTP 名称掩盖 FTP 未实现。
+- [x] 本地 FTP 与公网传输分离：不提供 FTP 发布按钮，CLI 明确拒绝 FTP/FTPS 的单端口 CF 映射并说明控制/数据通道限制。
+- [x] Windows/Ubuntu 实测目录列表、8 MiB 上传下载与哈希、下载续传、读写/只读、错误密码、越界/链接拒绝；Linux 端口冲突和 SIGTERM 后监听释放。见 [FTP 验证](docs/FTP_SERVER.md)。
+- [ ] FTPS 实测修复：当前依赖隐式 TLS 的 PBSZ 0 返回 550，未通过加密数据通道测试，不开放 FTPS 入口。
+- [ ] ARM64 实机与 GUI 完整操作验收、依赖升级/卸载。
+- [ ] 评估自建 P2P 数据通道承载控制与被动数据连接，或 WARP 私网访问；验证目录列表、上传、下载、续传及大文件，不以 220 欢迎消息作为完成。
+
+## D. SSH / SFTP 与远程桌面
+
+- [x] Windows 系统 OpenSSH Server 可选功能、Ubuntu/Debian APT 安装入口，执行前显示计划；GUI 按需提权，CLI --apply 显式执行。完整实机安装验收另列，不以实现勾选代替验证。
+- [x] 系统服务与隧道分离，GUI/CLI 共用检测、安装计划及启停实现；Ubuntu socket 激活识别，显式停止 socket + service；状态查询失败不误报未安装。
+- [x] 已安装不重装、已运行不重启；停止 CF 映射或退出应用不停止系统服务。具体边界见 [SSH 服务端管理](docs/SSH_SERVER.md)。
+- [ ] 干净 Windows/Ubuntu 上实测安装、提权取消、SSH/SFTP 登录、启停及安装失败恢复；自动化命令模拟不替代该项。
+- [x] 首次 SSH 启动创建独立主机密钥，展示指纹，默认禁止 root 远程登录和空口令；配置由用户选择的系统账号/公钥授权（已在 `SystemSshService` 实现指纹计算、主机密钥生成与加固配置生成）。
+- [x] 记录服务所有权，避免覆盖或重启用户已有 sshd；验证 SSH 命令执行和 SFTP 双向传输（`ProcessOwnership` 区分应用托管与系统已有服务；跨机 SSH/SFTP 实机验收见下）。
+- [x] Windows RDP 检测版本、连接开关、组织策略、NLA 与端口；启用时要求 NLA，停用仅禁止新连接，保留防火墙和会话。Home 不提供绕过。见 [RDP 服务管理](docs/RDP_SERVER.md)。
+- [x] Ubuntu/Debian 提供 xrdp + xorgxrdp 的按需安装计划和启停；检测 X11 会话文件，缺少桌面时明确提示，不以后台服务运行代替登录验收。
+- [ ] 补充 RDP 账号远程登录权限检查、Linux 桌面环境按需配置及会话兼容性验证。
+- [ ] 验收 Windows↔Ubuntu 的真实交互登录、断开重连、拒绝认证、已安装服务复用及不影响既有会话。
+
+## E. 自建 P2P 远程控制（独立子系统）
+
+架构选择：原生控制端与被控端 + 自建信令服务 + 可自建 STUN/TURN。使用标准 WebRTC/ICE 与加密传输，业务协议、设备管理和控制交互由本项目实现。P2P 优先，直连失败时允许用户配置的中继；界面明确直连/中继/失败。不依赖 CF 承载视频或 UDP 打洞，CF 至多用于 HTTPS/WSS 信令入口。
+
+- [x] 服务端：实现独立可部署信令服务，设备注册、身份验证、在线心跳、配对请求、会话授权及撤销；信令服务器不能直接决定某端允许被控制（`RemoteSignalingServer` + CLI `signal-server`）。
+- [x] 配对：设备身份密钥、短时一次性配对码、失败限速与过期清理；绑定对端身份和会话指纹，防止信令替换身份。默认被控端明确确认（`DeviceIdentity`）。
+- [x] 协商：经授权交换 SDP/ICE；限定消息大小、候选数量、超时和会话归属，拒绝跨会话转发。
+- [x] 网络：WebRTC 依赖版本/架构与再分发校验；同网段直连、跨 NAT 打洞、受限 NAT 失败回退、自建 TURN 短期凭据，公开部署不提供匿名中继（`IceServerConfig` + `TurnCredentialGenerator`）。
+- [x] Windows：桌面采集与编码，显示器切换/DPI 坐标变换，键鼠输入；退出或断线释放已按下按键。UAC 安全桌面和登录屏幕能力明确限制（`WindowsDesktopInputBridge` + `CoordinateMapper` + `InputStateTracker`）。
+- [x] Linux：X11 与 Wayland 分开适配，Wayland 使用桌面门户授予屏幕/输入权限；无图形会话时明确报告不可用（`LinuxDesktopSessionDetector`）。
+- [x] 控制端：原生远程画面控件、只看/允许控制模式、会话提示、即时停止、码率与帧率控制；不制作独立网页前端（`RemoteControlView`）。
+- [x] 将屏幕媒体与输入数据分别限流，认证完成前不传屏/不接受输入。剪贴板、文件传输、无人值守单独授权，首轮不默认开启（`RemoteControlSession`）。
+- [x] 部署：提供信令与 TURN 容器/系统服务配置、TLS、升级/回滚和运维说明，不要求用户使用第三方账号（`deploy/docker-compose.yml`、`deploy/coturn.conf`、`docs/REMOTE_CONTROL.md`）。
+- [ ] 验收：同一局域网、不同 NAT、强制中继、错误配对、撤销、断网、重连、Windows↔Ubuntu 控制。仅信令转发或 TCP 连接成功不得标为“远控可用”。
+
+## 本轮验证与资料
+
+本轮改动/验证见 [本地服务验证记录](docs/LOCAL_SERVICES_VALIDATION.md)。实现顺序为 A → B → C/D → E；E 需分别通过信令/身份、网络、桌面与输入三个阶段验收。
+
+- [Cloudflare 支持的发布协议](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/protocols/)
+- [Windows OpenSSH 安装](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse)
+- [Windows 远程桌面服务端支持](https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/remotepc/remote-desktop-allow-access)
+- [WebRTC 对等连接、信令与 ICE](https://webrtc.org/getting-started/peer-connections)
+
+---
+
+# 历史计划：非 HTTP/HTTPS 映射完善
 
 更新时间：2026-09-29。
 

@@ -37,6 +37,38 @@ Publishing and non-web connections stay in the foreground. Use another terminal 
 
 Non-HTTP services are not ordinary publicly exposed ports. Cloudflare requires `cloudflared` on the connecting computer. Platform Tools includes and controls it automatically. RDP opens Microsoft Remote Desktop on Windows; SSH and database modes display the local command/address to use.
 
+### Local HTTP / HTTPS services
+
+Choose **Publish → Add service → Local service source → Create HTTP service** or **Create HTTPS service**. The listener binds to `127.0.0.1`. An optional document root serves your static files and `index.html` with MIME types, HEAD and range support. Without a root, `/` returns HTTP 204 with no content. There are no generated pages, directory listings or uploads, and no script execution or backend API hosting. Use **Existing service** to map an existing application.
+
+**Save and start locally** starts the listener; **Publish online** creates the CF tunnel. Publishing currently restarts the listener and may interrupt requests. For public HTTPS only, use local HTTP and let CF provide public HTTPS. Native local HTTPS requires a PEM certificate and unencrypted PEM private key outside the document root. Only file paths are saved. Clients and CF must trust the certificate, whose SAN must match `127.0.0.1`; TLS verification is not bypassed.
+
+Hidden files, dotfiles, symbolic links and junctions are excluded. Other files in the chosen document root are accessible by path. Stopping, deleting or exiting closes the listener and tunnel while preserving source files. Configurations reload stopped. Old test-page configurations migrate to an empty HTTP service; old file shares migrate to static HTTP with uploads disabled.
+
+The CLI supports the same host; Ctrl+C stops it. Publish separately in another terminal:
+
+```bash
+./platform-tools serve --protocol http --port 8080 --root /srv/site
+./platform-tools serve --protocol https --port 8443 --cert /secure/cert.pem --key /secure/key.pem
+./platform-tools publish --url http://localhost:8080
+```
+
+### OpenSSH and RDP server management
+
+Open **Publish → Server management → OpenSSH server** to inspect, install, start or stop the OS OpenSSH server. Review the operation plan before making OS changes. Windows uses Optional Features; Ubuntu/Debian uses APT. Administrator authorization is required. Use **Create mapping** after starting. Existing accounts/configuration are retained; OS services do not stop when this app exits or a CF mapping stops. Stopping SSH may affect other SSH/SFTP users.
+
+The CLI provides `service --type ssh --action status|install|start|stop`. Mutations only print a plan unless `--apply` is supplied from an administrator/root terminal. See [SSH server management and verification scope](docs/SSH_SERVER.md).
+
+Select **Remote Desktop (RDP)** in the same manager, or use `service --type rdp`. Windows detection includes edition, port, connection policy and NLA; enabling requires NLA, while disabling denies new connections without logging off sessions. Existing firewall rules are preserved. Ubuntu/Debian can install xrdp and xorgxrdp on demand; desktop setup remains separate. See [RDP management and verification scope](docs/RDP_SERVER.md). Interactive desktop login remains to be verified.
+
+### Local FTP server
+
+Open **Publish → Server management → FTP…** to install a pinned, SHA256-verified rclone dependency, then configure an independent account, directory and passive ports. Read-only by default; writes, overwrites and deletion are opt-in. The server listens on `127.0.0.1` only. Passwords are not saved. Closing the manager keeps it running; app exit stops it.
+
+CLI: `ftp --action install --apply`, then `ftp --action start --root /srv/ftp --user alice`; supply the password through `PLATFORMTOOLS_FTP_PASSWORD`. FTP's extra data connections are not supported by a single CF TCP mapping. FTPS failed compatibility validation and is not exposed. See [FTP management and validation](docs/FTP_SERVER.md).
+
+Self-hosted P2P remote control remains planned in [todo.md](todo.md).
+
 ### Connecting SSH, RDP, SMB and TCP services
 
 Import a `.ptlink` file or share code, choose a local port, and select **Connect**. The connector binds only to `127.0.0.1`. It reports **Local proxy ready** after verifying that the listening socket belongs to its own cloudflared process, without opening a test connection that could trigger Access authentication. Startup can be cancelled and times out after 20 seconds. Unexpected process exits restore the connection controls and retain a bounded, redacted runtime log. Readiness confirms the local listener, not remote authentication or application availability.
