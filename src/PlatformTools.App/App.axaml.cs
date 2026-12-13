@@ -17,7 +17,7 @@ public partial class App : Application
         {
             var window = new MainWindow();
             desktop.MainWindow = window;
-            var shareFile = desktop.Args?.Length > 0 && string.Equals(System.IO.Path.GetExtension(desktop.Args[0]), ".ptlink", System.StringComparison.OrdinalIgnoreCase) ? desktop.Args[0] : null;
+            var shareFile = System.Linq.Enumerable.FirstOrDefault(desktop.Args ?? [], a => string.Equals(System.IO.Path.GetExtension(a), ".ptlink", System.StringComparison.OrdinalIgnoreCase));
             if (shareFile is not null) window.Opened += async (_, _) => await window.OpenShareFileAsync(shareFile);
         }
 

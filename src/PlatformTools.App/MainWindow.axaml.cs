@@ -1,4 +1,7 @@
+using System.Linq;
 using Avalonia;
+using Avalonia.Input;
+using Avalonia.Platform.Storage;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Styling;
@@ -24,6 +27,8 @@ public partial class MainWindow : Window
         PageHost.Content = _home;
         _home.PublishRequested += (_, _) => Navigate(_publish, PublishButton);
         _home.ConnectRequested += (_, _) => Navigate(_connect, ConnectButton);
+        _home.RemoteRequested += (_, _) => Navigate(_remote, RemoteButton);
+        _connect.RemoteConnectRequested += async (_, profile) => { Navigate(_remote, RemoteButton); await _remote.ConnectWithProfileAsync(profile); };
         _publish.SettingsRequested += (_, _) => Navigate(_settings, SettingsButton);
         _settings.LanguageChanged += (_, english) => { LocalizationService.SetLanguage(english, this, _home, _publish, _connect, _remote, _settings); PublishedServiceManager.Current.RefreshLabels(); _connect.Refresh(); RenderAccountState(); };
         var saved = AppSettingsService.Current.Settings;
@@ -32,6 +37,7 @@ public partial class MainWindow : Window
         if (Application.Current is { } app && saved.Theme != "system") app.RequestedThemeVariant = saved.Theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
         CloudflareAccountService.Current.Changed += AccountChanged;
         Closing += ConfirmClosing;
+        AddHandler(DragDrop.DropEvent, OnFileDrop);
         RenderAccountState();
         Closed += (_, _) =>
         {
@@ -119,6 +125,14 @@ public partial class MainWindow : Window
     {
         Navigate(_connect, ConnectButton);
         await _connect.LoadProfileFileAsync(path);
+    }
+
+    private async void OnFileDrop(object? sender, DragEventArgs e)
+    {
+        var files = e.DataTransfer.TryGetFiles();
+        var ptlink = files?.FirstOrDefault(f => string.Equals(System.IO.Path.GetExtension(f.Name), ".ptlink", System.StringComparison.OrdinalIgnoreCase));
+        if (ptlink?.TryGetLocalPath() is { } localPath)
+            await OpenShareFileAsync(localPath);
     }
 
     private void Theme_Click(object? sender, RoutedEventArgs e)

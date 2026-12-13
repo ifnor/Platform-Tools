@@ -24,6 +24,7 @@ public partial class SettingsView : UserControl
         LanguageBox.SelectedIndex = settings.Language switch { "zh-CN" => 1, "en" => 2, _ => 0 };
         AutoUpdateSwitch.IsChecked = settings.AutoUpdateCloudflared;
         _initializing = false;
+        FileAssociationRow.IsVisible = OperatingSystem.IsWindows();
         RenderAccountState();
         AttachedToVisualTree += async (_, _) =>
         {
@@ -84,6 +85,22 @@ public partial class SettingsView : UserControl
     {
         AppSettingsService.Current.Settings.AutoUpdateCloudflared = AutoUpdateSwitch.IsChecked == true;
         AppSettingsService.Current.Save();
+    }
+
+    private void RegisterPtlink_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe) return;
+        try
+        {
+            using var extKey = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\.ptlink");
+            extKey.SetValue("", "PlatformTools.Share");
+            using var progKey = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\PlatformTools.Share");
+            progKey.SetValue("", "Platform Tools Share File");
+            using var cmdKey = progKey.CreateSubKey(@"shell\open\command");
+            cmdKey.SetValue("", $"\"{exe}\" \"%1\"");
+            FileAssociationStatus.Text = LocalizationService.T("已注册 .ptlink 双击关联，可直接双击 .ptlink 文件解析连接。", "Registered .ptlink file association; double-click any .ptlink file to open.");
+        }
+        catch (Exception ex) { FileAssociationStatus.Text = ex.Message; }
     }
 
     private async void Update_Click(object? sender, RoutedEventArgs e)
