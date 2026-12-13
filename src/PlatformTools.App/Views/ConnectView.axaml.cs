@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using PlatformTools.App.Controls;
 using PlatformTools.App.Models;
 using PlatformTools.App.Services;
 
@@ -16,6 +17,7 @@ public partial class ConnectView : UserControl
     private readonly ClientConnectionService _connection = new();
     private ShareProfile? _profile;
     private bool _busy;
+    public event EventHandler<ShareProfile>? RemoteConnectRequested;
     public bool HasActive => _busy || _connection.IsActive;
     public ConnectView()
     {
@@ -38,7 +40,7 @@ public partial class ConnectView : UserControl
             });
             if (files.Count == 0) return;
             await using var stream = await files[0].OpenReadAsync();
-            ParseProfile(await ShareProfile.ReadFileContentAsync(stream));
+            await LoadProfileBytesAsync(await ShareProfile.ReadFileBytesAsync(stream));
         }
         catch (Exception ex) { NoticeText.Text = ex.Message; }
     }
@@ -46,14 +48,41 @@ public partial class ConnectView : UserControl
     public async Task LoadProfileFileAsync(string path)
     {
         if (HasActive) { NoticeText.Text = LocalizationService.T("请先断开当前连接，再导入其他资料。", "Disconnect the current session before importing another profile."); return; }
-        try { await using var stream = File.OpenRead(path); ParseProfile(await ShareProfile.ReadFileContentAsync(stream)); }
+        try { await using var stream = File.OpenRead(path); await LoadProfileBytesAsync(await ShareProfile.ReadFileBytesAsync(stream)); }
         catch (Exception ex) { NoticeText.Text = ex.Message; }
+    }
+
+    private async Task LoadProfileBytesAsync(byte[] bytes)
+    {
+        if (HasActive) { NoticeText.Text = LocalizationService.T("请先断开当前连接，再导入其他资料。", "Disconnect the current session before importing another profile."); return; }
+        string? password = null;
+        if (ShareProfile.RequiresPassword(bytes))
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var (confirmed, entered) = await ServiceDialogs.RequestPtlinkPasswordAsync(owner, creating: false);
+            if (!confirmed) return;
+            password = entered;
+        }
+        var profile = ShareProfile.ParseBytes(bytes, password);
+        _profile = profile;
+        ShareCodeBox.Text = ShareProfile.IsBinaryPtlink(bytes)
+            ? LocalizationService.T("已导入二进制 .ptlink 文件", "Binary .ptlink file loaded")
+            : System.Text.Encoding.UTF8.GetString(bytes);
+        Details.Load(profile);
+        ProfileCard.IsVisible = true;
+        NoticeText.Text = LocalizationService.T("分享资料有效，可以连接。", "The share profile is valid. You can connect.");
+        Refresh();
     }
 
     private async void Connect_Click(object? sender, RoutedEventArgs e)
     {
         if (_profile is null || HasActive) return;
         var profile = _profile;
+        if (profile.IsRemoteControl)
+        {
+            RemoteConnectRequested?.Invoke(this, profile);
+            return;
+        }
         var port = Details.LocalPort;
         _busy = true; NoticeText.Text = ""; Refresh();
         try

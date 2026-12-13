@@ -163,7 +163,7 @@ public sealed class CliTests
         {
             var running = new CliApplication(output, new StringWriter(), () => runtime).RunAsync(CliOptions.Parse(["publish", "--url", "8080", "--export", path]), stop.Token);
             await output.Ready.Task.WaitAsync(stop.Token);
-            Assert.Equal("https", ShareProfile.Parse(await File.ReadAllTextAsync(path)).Protocol);
+            Assert.Equal("https", ShareProfile.ParseBytes(await File.ReadAllBytesAsync(path)).Protocol);
             Assert.False(running.IsCompleted);
             stop.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => running);

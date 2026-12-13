@@ -32,6 +32,17 @@ public partial class ConnectionDetails : UserControl
         if (_profile is null || ConnectionHintText is null) return;
         ProfileNameText.Text = _profile.Name;
         ProfileDetailsText.Text = $"{_profile.Protocol.ToUpperInvariant()} · {_profile.Hostname}";
+        if (_profile.IsRemoteControl)
+        {
+            ProxyOptions.IsVisible = false;
+            SshOptions.IsVisible = false;
+            SmbOptions.IsVisible = false;
+            GuidanceText.Text = LocalizationService.T("点击“开始连接”将自动跳转至远程控制并向被控端发起配对。", "Click Connect to open Remote Control and request pairing with the host.");
+            ConnectionHintText.Text = LocalizationService.T($"配对码: {_profile.PairingCode}", $"Pairing code: {_profile.PairingCode}");
+            CopyButton.IsEnabled = false;
+            LocalizationService.Apply(this);
+            return;
+        }
         ProxyOptions.IsVisible = !ServiceProtocols.IsWeb(_profile.Protocol);
         SshOptions.IsVisible = _profile.Protocol == "ssh";
         SmbOptions.IsVisible = _profile.Protocol == "smb";

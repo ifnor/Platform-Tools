@@ -298,7 +298,9 @@ internal sealed class CliApplication(TextWriter output, TextWriter error,
         if (options.Has("file") == options.Has("code")) throw new CliUsageException("Provide exactly one of --file or --code.");
         if (options.Get("code") is { } code) return ShareProfile.Parse(code);
         await using var input = File.OpenRead(options.Required("file"));
-        return ShareProfile.Parse(await ShareProfile.ReadFileContentAsync(input));
+        var bytes = await ShareProfile.ReadFileBytesAsync(input);
+        var password = Environment.GetEnvironmentVariable("PLATFORMTOOLS_PTLINK_PASSWORD");
+        return ShareProfile.ParseBytes(bytes, password);
     }
 
     private static void RequireCloudflared()
@@ -366,7 +368,8 @@ internal sealed class CliApplication(TextWriter output, TextWriter error,
         }
         public void Write(ShareProfile profile)
         {
-            var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(profile, Json));
+            var password = Environment.GetEnvironmentVariable("PLATFORMTOOLS_PTLINK_PASSWORD");
+            var bytes = profile.ToBinaryPtlink(password);
             _stream.Write(bytes); _stream.Flush(true); _stream.Dispose(); _written = true;
         }
         public void Dispose()

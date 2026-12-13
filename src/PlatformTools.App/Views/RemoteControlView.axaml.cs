@@ -8,7 +8,10 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using PlatformTools.App.Controls;
+using PlatformTools.App.Models;
 using PlatformTools.App.Services;
 using PlatformTools.Core.RemoteControl;
 
@@ -60,6 +63,9 @@ public partial class RemoteControlView : UserControl
         OpenViewerButton.IsVisible = _role == SessionRole.Controlling;
         OpenViewerButton.IsEnabled = _role == SessionRole.Controlling;
         StopSessionButton.IsEnabled = !idle;
+        var hasCode = !string.IsNullOrWhiteSpace(HostPairingCodeBox.Text);
+        CopyShareCodeButton.IsEnabled = hasCode;
+        ExportPtlinkButton.IsEnabled = hasCode;
         PathStatusDot.Fill = new SolidColorBrush(Color.Parse(_role switch
         {
             SessionRole.Hosting or SessionRole.Controlling => "#36B58B",
@@ -136,14 +142,82 @@ public partial class RemoteControlView : UserControl
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
 
-    private async void ConnectPeer_Click(object? sender, RoutedEventArgs e)
+    private async void ConnectPeer_Click(object? sender, RoutedEventArgs e) => await ConnectPeerCoreAsync();
+
+    public async Task ConnectWithProfileAsync(ShareProfile profile)
+    {
+        if (!profile.IsRemoteControl) return;
+        SignalingUrlBox.Text = profile.Hostname;
+        ConnectPairingCodeBox.Text = profile.PairingCode ?? "";
+        await ConnectPeerCoreAsync();
+    }
+
+    private async Task ConnectPeerCoreAsync()
     {
         try
         {
-            var code = (ConnectPairingCodeBox.Text ?? "").Trim();
-            if (string.IsNullOrWhiteSpace(code)) { SessionStatusText.Text = "请输入对端配对码 / Enter the peer's pairing code."; return; }
+            var raw = (ConnectPairingCodeBox.Text ?? "").Trim();
+            if (raw.Length > 20)
+            {
+                try
+                {
+                    var parsed = ShareProfile.Parse(raw);
+                    if (parsed.IsRemoteControl)
+                    {
+                        SignalingUrlBox.Text = parsed.Hostname;
+                        raw = parsed.PairingCode ?? "";
+                        ConnectPairingCodeBox.Text = raw;
+                    }
+                }
+                catch { }
+            }
+            if (string.IsNullOrWhiteSpace(raw)) { SessionStatusText.Text = "请输入对端配对码或分享码 / Enter pairing or share code."; return; }
             await EnsureConnectedAsync();
-            await SendAsync(new SignalingMessage { Type = "pair_request", PairingCode = code });
+            await SendAsync(new SignalingMessage { Type = "pair_request", PairingCode = raw });
+        }
+        catch (Exception ex) { SessionStatusText.Text = ex.Message; }
+    }
+
+    private async void CopyShareCode_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var code = (HostPairingCodeBox.Text ?? "").Trim();
+            var url = (SignalingUrlBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(url)) return;
+            var profile = ShareProfile.CreateRemote(Environment.MachineName, url, code);
+            if (TopLevel.GetTopLevel(this)?.Clipboard is { } clipboard)
+            {
+                await clipboard.SetTextAsync(profile.ToShareCode());
+                SessionStatusText.Text = "一键连接分享码已复制，对方可在“连接服务”粘贴并直接连接。";
+            }
+        }
+        catch (Exception ex) { SessionStatusText.Text = ex.Message; }
+    }
+
+    private async void ExportPtlink_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var code = (HostPairingCodeBox.Text ?? "").Trim();
+            var url = (SignalingUrlBox.Text ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(url)) return;
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var (confirmed, password) = await ServiceDialogs.RequestPtlinkPasswordAsync(owner, creating: true);
+            if (!confirmed) return;
+            var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "保存远程控制 .ptlink 文件",
+                SuggestedFileName = $"{Environment.MachineName}-remote.ptlink",
+                DefaultExtension = "ptlink",
+                FileTypeChoices = [new FilePickerFileType("Platform Tools") { Patterns = ["*.ptlink"] }]
+            });
+            if (file is null) return;
+            var profile = ShareProfile.CreateRemote(Environment.MachineName, url, code);
+            await using var stream = await file.OpenWriteAsync();
+            stream.SetLength(0);
+            await stream.WriteAsync(profile.ToBinaryPtlink(password));
+            SessionStatusText.Text = "已导出二进制 .ptlink 连接文件。";
         }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
@@ -273,7 +347,8 @@ public partial class RemoteControlView : UserControl
                 break;
             case "pairing_created":
                 HostPairingCodeBox.Text = msg.PairingCode;
-                SessionStatusText.Text = $"本机配对码已生成（设备 ID: {_identity.DeviceId}），请发给控制端输入后发起连接。";
+                UpdateSessionUi();
+                SessionStatusText.Text = $"本机配对码已生成（设备 ID: {_identity.DeviceId}），可复制分享码或导出 .ptlink 发给控制端。";
                 break;
             case "pair_pending":
                 if (msg.SessionId is not null && msg.SessionFingerprint is not null)

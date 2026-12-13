@@ -65,7 +65,7 @@
         <StackPanel Spacing="16">
           <Grid ColumnDefinitions="Auto,*,Auto">
             <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
-              <Path Width="20" Height="20" Stretch="Uniform" Data="M3,4H21V16H3Z M8,20H16 M12,16V20" Stroke="#3087EF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+              <Path Width="22" Height="22" Stretch="Uniform" Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z M9.5,7 L15.5,10.2 L12.8,11.1 L11.8,13.8 Z" Fill="#3087EF"/>
             </Border>
             <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
               <TextBlock Text="远程会话与配对" FontWeight="SemiBold" FontSize="16"/>
@@ -94,6 +94,10 @@
                   <TextBox x:Name="HostPairingCodeBox" IsReadOnly="True" FontWeight="Bold" LetterSpacing="1.5" PlaceholderText="点击右侧生成"/>
                   <Button x:Name="GeneratePairingButton" Grid.Column="1" Classes="secondary" Content="生成配对码" Click="GeneratePairing_Click"/>
                 </Grid>
+                <WrapPanel>
+                  <Button x:Name="CopyShareCodeButton" Classes="quiet" Content="复制分享码" Click="CopyShareCode_Click" IsEnabled="False" Margin="0,0,6,0"/>
+                  <Button x:Name="ExportPtlinkButton" Classes="quiet" Content="保存 .ptlink" Click="ExportPtlink_Click" IsEnabled="False"/>
+                </WrapPanel>
               </StackPanel>
             </Border>
 

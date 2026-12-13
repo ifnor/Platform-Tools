@@ -75,6 +75,36 @@ internal static class ServiceDialogs
         finally { input.Text = ""; }
     }
 
+    public static async Task<(bool Confirmed, string? Password)> RequestPtlinkPasswordAsync(Window owner, bool creating)
+    {
+        var content = new StackPanel { Margin = new Thickness(24), Spacing = 16 };
+        content.Children.Add(new TextBlock
+        {
+            Text = creating
+                ? LocalizationService.T("可为导出的 .ptlink 二进制文件设置密码（留空则不加密，仅保留完整性校验）。", "Optionally set a password to encrypt the exported binary .ptlink file (leave empty for integrity check only).")
+                : LocalizationService.T("此 .ptlink 文件已加密，请输入密码以解锁。", "This .ptlink file is password-protected. Enter the password to unlock it."),
+            TextWrapping = TextWrapping.Wrap
+        });
+        var input = new TextBox { PasswordChar = '●', PlaceholderText = creating ? LocalizationService.T("密码（可选）", "Password (optional)") : LocalizationService.T("密码", "Password") };
+        content.Children.Add(input);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new Button { Content = LocalizationService.T("取消", "Cancel") };
+        var ok = new Button { Content = creating ? LocalizationService.T("导出", "Export") : LocalizationService.T("解锁", "Unlock") };
+        cancel.Classes.Add("quiet"); ok.Classes.Add("primary");
+        buttons.Children.Add(cancel); buttons.Children.Add(ok); content.Children.Add(buttons);
+        var dialog = Create(owner, creating ? LocalizationService.T("保护 .ptlink 文件", "Protect .ptlink file") : LocalizationService.T("解锁 .ptlink 文件", "Unlock .ptlink file"), content, 480, 260);
+        cancel.Click += (_, _) => dialog.Close((false, (string?)null));
+        ok.Click += (_, _) =>
+        {
+            var pwd = string.IsNullOrEmpty(input.Text) ? null : input.Text;
+            if (!creating && string.IsNullOrEmpty(pwd)) return;
+            input.Text = "";
+            dialog.Close((true, pwd));
+        };
+        try { return await dialog.ShowDialog<(bool, string?)>(owner); }
+        finally { input.Text = ""; }
+    }
+
     public static async Task ShowLogAsync(Window owner, PublishedService service)
     {
         var text = new TextBox { Text = service.Log, IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(20), FontSize = 12 };

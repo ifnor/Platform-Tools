@@ -132,13 +132,14 @@ public partial class PublishView : UserControl
     private static async Task ExportAsync(Window owner, PublishedService item)
     {
         var profile = item.CreateShareProfile();
+        var (confirmed, password) = await ServiceDialogs.RequestPtlinkPasswordAsync(owner, creating: true);
+        if (!confirmed) return;
         var safeName = string.Concat(profile.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
         var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { Title = LocalizationService.T("保存分享文件", "Save share file"), SuggestedFileName = safeName + ".ptlink", DefaultExtension = "ptlink", FileTypeChoices = [new FilePickerFileType("Platform Tools") { Patterns = ["*.ptlink"] }] });
         if (file is null) return;
         await using var stream = await file.OpenWriteAsync();
         stream.SetLength(0);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(profile.ToShareCode());
+        await stream.WriteAsync(profile.ToBinaryPtlink(password));
     }
     public Task StopAllAsync() => _manager.ShutdownAsync();
 }
