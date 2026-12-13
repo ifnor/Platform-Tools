@@ -10,11 +10,12 @@
         </StackPanel>
         <c:ConnectionIllustration Grid.Column="1" MaxWidth="350" Margin="4,0,0,0"/>
       </Grid>
-      <Grid ColumnDefinitions="*,20,*">
+      <Grid ColumnDefinitions="*,16,*,16,*">
         <c:ActionCard Heading="发布本地服务" Description="将这台电脑上的服务分享出去" IconData="M3 10 L22 2 L14 22 L10 14 Z M10 14 L16 8" Click="Publish_Click" Foreground="White" BorderThickness="0">
           <c:ActionCard.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%"><GradientStop Color="#319FFF"/><GradientStop Offset="1" Color="#1768EC"/></LinearGradientBrush></c:ActionCard.Background>
         </c:ActionCard>
         <c:ActionCard Grid.Column="2" Heading="连接分享服务" Description="使用分享码或 .ptlink 文件连接" IconData="M9 6 L11 8 L7 12 A3 3 0 0 0 11 16 L15 12 L17 14 L13 18 A6 6 0 0 1 5 10 Z M15 18 L13 16 L17 12 A3 3 0 0 0 13 8 L9 12 L7 10 L11 6 A6 6 0 0 1 19 14 Z" Click="Connect_Click"/>
+        <c:ActionCard Grid.Column="4" Heading="远程控制" Description="自建信令与 P2P 远程桌面" IconData="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z M9.5,7 L15.5,10.2 L12.8,11.1 L11.8,13.8 Z" Click="Remote_Click"/>
       </Grid>
       <Border Classes="surface" Padding="24" MinHeight="216">
         <Grid RowDefinitions="36,*">

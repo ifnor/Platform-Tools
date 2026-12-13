@@ -23,20 +23,24 @@
       <Border IsVisible="{Binding HasError}" Background="#12E88740" BorderBrush="#50E88740" BorderThickness="1" CornerRadius="10" Padding="12">
         <TextBlock Text="{Binding Error}" Foreground="#D57A31" TextWrapping="Wrap" FontSize="12"/>
       </Border>
-      <WrapPanel>
-        <Button Classes="quiet" Content="检测源站端口" Tag="Probe" Click="Action_Click" IsEnabled="{Binding CanProbeOrigin}" Margin="0,0,4,4"/>
-        <Button Classes="secondary" Content="启动本地服务" Tag="StartLocal" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanStartLocal}" Margin="0,0,8,4"/>
-        <Button Classes="quiet" Content="本地预览" Tag="PreviewLocal" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanPreviewLocal}" Margin="0,0,8,4"/>
-        <Button Classes="primary" Content="{Binding StartLabel}" Tag="Start" Click="Action_Click" IsEnabled="{Binding CanStart}" Margin="0,0,8,4"/>
-        <Button Classes="secondary" Content="断开隧道" Tag="StopTunnel" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanStopTunnel}" Margin="0,0,8,4"/>
-        <Button Classes="secondary" Content="{Binding StopLabel}" Tag="Stop" Click="Action_Click" IsEnabled="{Binding CanStop}" Margin="0,0,8,4"/>
-        <Button Classes="secondary" Content="复制地址" Tag="Copy" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,8,4"/>
-        <Button Classes="quiet" Content="编辑" Tag="Edit" Click="Action_Click" IsEnabled="{Binding CanEdit}" Margin="0,0,4,4"/>
-        <Button Classes="quiet" Content="日志" Tag="Log" Click="Action_Click" Margin="0,0,4,4"/>
-        <Button Classes="quiet" Content="分享码" Tag="Share" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,4,4"/>
-        <Button Classes="quiet" Content="保存 .ptlink" Tag="Export" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,4,4"/>
-        <Button Classes="quiet danger" Content="删除" Tag="Delete" Click="Action_Click" IsEnabled="{Binding CanDelete}" Margin="0,0,0,4"/>
-      </WrapPanel>
+      <StackPanel Spacing="8">
+        <WrapPanel>
+          <Button Classes="secondary" Content="启动本地服务" Tag="StartLocal" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanStartLocal}" Margin="0,0,8,4"/>
+          <Button Classes="primary" Content="{Binding StartLabel}" Tag="Start" Click="Action_Click" IsEnabled="{Binding CanStart}" Margin="0,0,8,4"/>
+          <Button Classes="secondary" Content="断开隧道" Tag="StopTunnel" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanStopTunnel}" Margin="0,0,8,4"/>
+          <Button Classes="secondary" Content="{Binding StopLabel}" Tag="Stop" Click="Action_Click" IsEnabled="{Binding CanStop}" Margin="0,0,8,4"/>
+          <Button Classes="secondary" Content="复制地址" Tag="Copy" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,0,4"/>
+        </WrapPanel>
+        <WrapPanel>
+          <Button Classes="quiet" Content="检测源站端口" Tag="Probe" Click="Action_Click" IsEnabled="{Binding CanProbeOrigin}" Margin="0,0,4,4"/>
+          <Button Classes="quiet" Content="本地预览" Tag="PreviewLocal" Click="Action_Click" IsVisible="{Binding HasBuiltInService}" IsEnabled="{Binding CanPreviewLocal}" Margin="0,0,4,4"/>
+          <Button Classes="quiet" Content="编辑" Tag="Edit" Click="Action_Click" IsEnabled="{Binding CanEdit}" Margin="0,0,4,4"/>
+          <Button Classes="quiet" Content="日志" Tag="Log" Click="Action_Click" Margin="0,0,4,4"/>
+          <Button Classes="quiet" Content="分享码" Tag="Share" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,4,4"/>
+          <Button Classes="quiet" Content="保存 .ptlink" Tag="Export" Click="Action_Click" IsEnabled="{Binding CanShare}" Margin="0,0,4,4"/>
+          <Button Classes="quiet danger" Content="删除" Tag="Delete" Click="Action_Click" IsEnabled="{Binding CanDelete}" Margin="0,0,0,4"/>
+        </WrapPanel>
+      </StackPanel>
       <TextBlock Text="{Binding OriginStatus}" IsVisible="{Binding HasOriginStatus}" Classes="muted" TextWrapping="Wrap" FontSize="12"/>
     </StackPanel>
   </Border>

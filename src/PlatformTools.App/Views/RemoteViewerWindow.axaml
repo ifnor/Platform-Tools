@@ -51,7 +51,7 @@
               Background="#161B22" BorderBrush="#262E3A" BorderThickness="1" CornerRadius="18" Padding="36,28">
         <StackPanel Spacing="12" HorizontalAlignment="Center">
           <Border Width="56" Height="56" CornerRadius="16" Background="#1D2B3E" HorizontalAlignment="Center">
-            <Path Width="24" Height="24" Stretch="Uniform" Data="M3,4H21V16H3Z M8,20H16 M12,16V20" Stroke="#3087EF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+            <Path Width="26" Height="26" Stretch="Uniform" Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z M9.5,7 L15.5,10.2 L12.8,11.1 L11.8,13.8 Z" Fill="#3087EF"/>
           </Border>
           <TextBlock Text="正在等待被控端发送首帧画面…" Foreground="#E6EDF3" FontSize="15" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock Text="按 F11 或点击顶部“全屏”可随时切换全屏显示" Foreground="#8B949E" FontSize="12" HorizontalAlignment="Center"/>

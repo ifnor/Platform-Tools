@@ -48,7 +48,7 @@ public static class LocalizationService
         ["账号登录与状态请在设置中管理"]="Manage your account and sign-in status in Settings", ["前往设置"]="Open settings",
         ["登录 Cloudflare"]="Sign in to Cloudflare", ["重新授权"]="Reauthorize", ["刷新状态"]="Refresh status", ["取消授权"]="Cancel authorization", ["授权日志"]="Authorization log",
         ["首页"]="Home", ["发布服务"]="Publish", ["连接服务"]="Connect", ["远程控制"]="Remote", ["设置"]="Settings",
-        ["自建 P2P 远程控制"]="Self-hosted P2P remote control", ["生成配对码"]="Generate pairing code", ["发起配对连接"]="Pair and connect", ["即时停止"]="Instant stop",
+        ["自建 P2P 远程控制"]="Self-hosted P2P remote control", ["自建信令与 P2P 远程桌面"]="Self-hosted signaling & P2P remote desktop", ["粘贴分享码或导入 .ptlink 文件以解析目标服务。"]="Paste a share code or import a .ptlink file to inspect the service.", ["生成配对码"]="Generate pairing code", ["发起配对连接"]="Pair and connect", ["即时停止"]="Instant stop",
         ["简单 · 安全 · 连接世界"]="Simple · Secure · Connected", ["Cloudflare 就绪"]="Cloudflare ready",
         ["让本地服务安全上线"]="Bring local services online safely", ["无需命令行，几步即可发布或连接服务"]="Publish or connect in a few steps — no command line required",
         ["发布本地服务"]="Publish a local service", ["将这台电脑上的服务分享出去"]="Share a service running on this computer",

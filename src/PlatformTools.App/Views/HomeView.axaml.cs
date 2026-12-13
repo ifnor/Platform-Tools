@@ -10,6 +10,7 @@ public partial class HomeView : UserControl
 {
     public event EventHandler? PublishRequested;
     public event EventHandler? ConnectRequested;
+    public event EventHandler? RemoteRequested;
     public HomeView()
     {
         InitializeComponent(); RefreshRecents();
@@ -19,6 +20,7 @@ public partial class HomeView : UserControl
     }
     private void Publish_Click(object? sender, RoutedEventArgs e) => PublishRequested?.Invoke(this, EventArgs.Empty);
     private void Connect_Click(object? sender, RoutedEventArgs e) => ConnectRequested?.Invoke(this, EventArgs.Empty);
+    private void Remote_Click(object? sender, RoutedEventArgs e) => RemoteRequested?.Invoke(this, EventArgs.Empty);
     public void RefreshRecents()
     {
         var items = AppSettingsService.Current.Settings.RecentServices.ToArray(); RecentItems.ItemsSource = items;

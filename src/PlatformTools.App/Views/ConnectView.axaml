@@ -1,30 +1,50 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:controls="using:PlatformTools.App.Controls" x:Class="PlatformTools.App.Views.ConnectView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="36,20,36,28" Spacing="16" MaxWidth="900">
-      <TextBlock Text="连接分享服务" FontSize="28" FontWeight="Bold"/>
-      <TextBlock Text="粘贴分享码或导入 .ptlink 文件，无需手动输入 cloudflared 命令。" Foreground="{DynamicResource MutedBrush}" FontSize="15" TextWrapping="Wrap"/>
-      <Border Padding="24" CornerRadius="16" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
+    <StackPanel Margin="36,20,36,28" Spacing="18" MaxWidth="900">
+      <StackPanel Spacing="7">
+        <TextBlock Text="连接分享服务" FontSize="28" FontWeight="Bold"/>
+        <TextBlock Text="粘贴分享码或导入 .ptlink 文件，无需手动输入 cloudflared 命令。" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
+      </StackPanel>
+
+      <Border Classes="surface" Padding="24">
         <StackPanel x:Name="ImportPanel" Spacing="14">
-          <TextBlock Text="分享码" FontWeight="SemiBold"/>
+          <Grid ColumnDefinitions="Auto,*">
+            <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
+              <Path Width="20" Height="20" Stretch="Uniform" Data="M10,13A5,5 0 0,0 17,13L20,10A5,5 0 0,0 13,3L11,5M14,11A5,5 0 0,0 7,11L4,14A5,5 0 0,0 11,21L13,19" Stroke="#3087EF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+              <TextBlock Text="分享码" FontWeight="SemiBold" FontSize="16"/>
+              <TextBlock Text="粘贴分享码或导入 .ptlink 文件以解析目标服务。" Classes="muted" FontSize="12"/>
+            </StackPanel>
+          </Grid>
           <TextBox x:Name="ShareCodeBox" PlaceholderText="在这里粘贴分享码" AcceptsReturn="True" MaxLength="16384" MinHeight="84" TextWrapping="Wrap"/>
-          <WrapPanel><Button Content="解析分享码" Classes="primary" Click="Parse_Click" Margin="0,0,12,0"/><Button Content="导入 .ptlink 文件" Click="Import_Click"/></WrapPanel>
-        </StackPanel>
-      </Border>
-      <Border x:Name="ProfileCard" IsVisible="False" Padding="24" CornerRadius="16" Background="{DynamicResource SoftBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1">
-        <StackPanel Spacing="16">
-          <controls:ConnectionDetails x:Name="Details"/>
           <WrapPanel>
-            <Button x:Name="ConnectButton" Content="开始连接" Classes="primary" Click="Connect_Click" Margin="0,0,12,8"/>
-            <Button x:Name="DisconnectButton" Content="断开" IsEnabled="False" Click="Disconnect_Click" Margin="0,0,12,8"/>
-            <Button x:Name="OpenRdpButton" Content="打开远程桌面" IsVisible="False" Click="OpenRdp_Click" Margin="0,0,0,8"/>
+            <Button Content="解析分享码" Classes="primary" Click="Parse_Click" Margin="0,0,10,0"/>
+            <Button Content="导入 .ptlink 文件" Classes="secondary" Click="Import_Click"/>
           </WrapPanel>
         </StackPanel>
       </Border>
-      <TextBlock x:Name="StatusText" FontWeight="SemiBold" TextWrapping="Wrap"/>
-      <TextBlock x:Name="NoticeText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
-      <Expander Header="运行日志" HorizontalAlignment="Stretch">
-        <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" MaxHeight="280" FontSize="12"/>
-      </Expander>
+
+      <Border x:Name="ProfileCard" IsVisible="False" Classes="surface" Padding="24">
+        <StackPanel Spacing="16">
+          <controls:ConnectionDetails x:Name="Details"/>
+          <WrapPanel>
+            <Button x:Name="ConnectButton" Content="开始连接" Classes="primary" Click="Connect_Click" Margin="0,0,10,8"/>
+            <Button x:Name="DisconnectButton" Content="断开" Classes="secondary" IsEnabled="False" Click="Disconnect_Click" Margin="0,0,10,8"/>
+            <Button x:Name="OpenRdpButton" Content="打开远程桌面" Classes="secondary" IsVisible="False" Click="OpenRdp_Click" Margin="0,0,0,8"/>
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+
+      <Border Classes="surface" Padding="20">
+        <StackPanel Spacing="10">
+          <TextBlock x:Name="StatusText" FontWeight="SemiBold" TextWrapping="Wrap"/>
+          <TextBlock x:Name="NoticeText" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+          <Expander Header="运行日志" HorizontalAlignment="Stretch">
+            <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="120" MaxHeight="280" FontSize="12"/>
+          </Expander>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>
