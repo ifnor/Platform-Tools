@@ -4,12 +4,14 @@
     <TextBlock x:Name="ProfileDetailsText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
     <StackPanel x:Name="ProxyOptions" Spacing="12">
       <TextBlock Text="本地连接端口" FontWeight="SemiBold"/>
-      <WrapPanel><NumericUpDown x:Name="LocalPortBox" Width="180" Minimum="1" Maximum="65535" ValueChanged="Port_Changed" Margin="0,0,12,0"/><Button x:Name="SuggestPortButton" Content="选择可用端口" Click="SuggestPort_Click"/></WrapPanel>
+      <WrapPanel><NumericUpDown x:Name="LocalPortBox" Width="180" Minimum="1" Maximum="65535" ValueChanged="Port_Changed" Margin="0,0,12,0"/><Button x:Name="SuggestPortButton" Classes="secondary" Content="选择可用端口" Click="SuggestPort_Click"/></WrapPanel>
       <StackPanel x:Name="SshOptions" Spacing="6"><TextBlock Text="SSH 用户名"/><TextBox x:Name="UsernameBox" MaxLength="64" TextChanged="Input_Changed"/></StackPanel>
       <StackPanel x:Name="SmbOptions" Spacing="6"><TextBlock Text="SMB 共享名称"/><TextBox x:Name="ShareNameBox" MaxLength="100" TextChanged="Input_Changed"/></StackPanel>
     </StackPanel>
-    <TextBlock x:Name="ConnectionHintText" FontFamily="Cascadia Mono, monospace" TextWrapping="Wrap"/>
-    <Button x:Name="CopyButton" Content="复制连接命令" Click="Copy_Click" HorizontalAlignment="Left"/>
+    <Border Classes="inset">
+      <TextBlock x:Name="ConnectionHintText" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" TextWrapping="Wrap"/>
+    </Border>
+    <Button x:Name="CopyButton" Classes="secondary" Content="复制连接命令" Click="Copy_Click" HorizontalAlignment="Left"/>
     <TextBlock x:Name="GuidanceText" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
   </StackPanel>
 </UserControl>

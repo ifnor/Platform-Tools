@@ -1,27 +1,43 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.SystemServiceManagerControl">
-  <Grid Margin="24" RowDefinitions="*,Auto">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-      <StackPanel Spacing="14" Margin="0,0,12,16">
-        <TextBlock Text="服务端管理" FontSize="24" FontWeight="SemiBold"/>
-        <Button x:Name="FtpButton" Content="FTP…" Click="Ftp_Click" HorizontalAlignment="Left"/>
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,18">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
+          <Path Width="19" Height="19" Stretch="Uniform" Data="M4,5 H20 A2,2 0 0 1 22,7 V11 A2,2 0 0 1 20,13 H4 A2,2 0 0 1 2,11 V7 A2,2 0 0 1 4,5 Z M4,15 H20 A2,2 0 0 1 22,17 V19 A2,2 0 0 1 20,21 H4 A2,2 0 0 1 2,19 V17 A2,2 0 0 1 4,15 Z" Fill="#3087EF"/>
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="服务端管理" FontSize="17" FontWeight="SemiBold"/>
+          <TextBlock Text="检查、安装与启停系统 SSH / RDP 或本地 FTP 服务" Classes="muted" FontSize="12"/>
+        </StackPanel>
+        <Button Grid.Column="2" x:Name="FtpButton" Classes="secondary" Content="FTP…" Click="Ftp_Click" VerticalAlignment="Center"/>
+      </Grid>
+    </Border>
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="24,18">
+      <StackPanel Spacing="14" Margin="0,0,0,12">
         <ComboBox x:Name="ServiceBox" SelectedIndex="0" SelectionChanged="Service_Changed" HorizontalAlignment="Stretch"><ComboBoxItem Content="OpenSSH 服务端"/><ComboBoxItem Content="远程桌面 RDP"/></ComboBox>
         <TextBlock x:Name="DescriptionText" Classes="muted" TextWrapping="Wrap"/>
-        <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+        <Border Classes="inset">
+          <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+        </Border>
         <WrapPanel>
-          <Button x:Name="RefreshButton" Content="刷新状态" Click="Refresh_Click" Margin="0,0,8,8"/>
-          <Button x:Name="InstallButton" Content="安装服务端" Click="Install_Click" Margin="0,0,8,8" IsEnabled="False"/>
-          <Button x:Name="StartButton" Content="启动系统服务" Click="Start_Click" Margin="0,0,8,8" IsEnabled="False"/>
-          <Button x:Name="StopButton" Content="停止系统服务" Click="Stop_Click" Margin="0,0,8,8" IsEnabled="False"/>
+          <Button x:Name="RefreshButton" Classes="secondary" Content="刷新状态" Click="Refresh_Click" Margin="0,0,8,8"/>
+          <Button x:Name="InstallButton" Classes="secondary" Content="安装服务端" Click="Install_Click" Margin="0,0,8,8" IsEnabled="False"/>
+          <Button x:Name="StartButton" Classes="primary" Content="启动系统服务" Click="Start_Click" Margin="0,0,8,8" IsEnabled="False"/>
+          <Button x:Name="StopButton" Classes="secondary" Content="停止系统服务" Click="Stop_Click" Margin="0,0,8,8" IsEnabled="False"/>
         </WrapPanel>
-        <TextBlock Text="执行前显示来源、影响和操作计划。修改系统需要管理员权限；系统服务不会随应用退出或 CF 映射停止而关闭。" Classes="muted" TextWrapping="Wrap"/>
-        <TextBlock x:Name="ConnectionHintText" Classes="muted" TextWrapping="Wrap"/>
-        <Button x:Name="PublishButton" Content="创建映射" Click="Publish_Click" HorizontalAlignment="Left" IsEnabled="False"/>
+        <TextBlock Text="执行前显示来源、影响和操作计划。修改系统需要管理员权限；系统服务不会随应用退出或 CF 映射停止而关闭。" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+        <TextBlock x:Name="ConnectionHintText" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+        <Button x:Name="PublishButton" Classes="primary" Content="创建映射" Click="Publish_Click" HorizontalAlignment="Left" IsEnabled="False"/>
         <ProgressBar x:Name="BusyProgress" IsIndeterminate="True" IsVisible="False" Height="4"/>
         <TextBlock x:Name="ElapsedText" Classes="muted" TextWrapping="Wrap"/>
         <TextBlock x:Name="MessageText" Foreground="#D57A31" TextWrapping="Wrap"/>
-        <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" FontSize="12"/>
+        <Border Classes="surface" Padding="4">
+          <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="100" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12"/>
+        </Border>
       </StackPanel>
     </ScrollViewer>
-    <Button Grid.Row="1" x:Name="CloseButton" Content="关闭" Click="Close_Click" HorizontalAlignment="Right"/>
+    <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="24,14">
+      <Button x:Name="CloseButton" Classes="quiet" Content="关闭" Click="Close_Click" HorizontalAlignment="Right"/>
+    </Border>
   </Grid>
 </UserControl>

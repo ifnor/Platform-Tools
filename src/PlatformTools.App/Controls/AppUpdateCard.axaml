@@ -1,9 +1,16 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.AppUpdateCard">
-  <Border Classes="surface" Padding="24" Margin="0,8,0,0">
+  <Border Classes="surface" Padding="24">
     <StackPanel Spacing="12">
-      <TextBlock Text="软件更新" FontSize="18" FontWeight="SemiBold"/>
+      <Grid ColumnDefinitions="Auto,*">
+        <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
+          <Path Width="22" Height="22" Stretch="Uniform" Data="M12,4V1L8,5L12,9V6A6,6 0 0,1 18,12A6,6 0 0,1 17.3,14.8L18.8,16.3A8,8 0 0,0 12,4M12,18A6,6 0 0,1 6,12A6,6 0 0,1 6.7,9.2L5.2,7.7A8,8 0 0,0 12,20V23L16,19L12,15V18Z" Fill="#3087EF"/>
+        </Border>
+        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+          <TextBlock Text="软件更新" FontSize="16" FontWeight="SemiBold"/>
+          <TextBlock Text="更新来源：ifnor/Platform-Tools · GitHub Releases" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Grid>
       <TextBlock x:Name="InstalledText" Classes="muted" TextWrapping="Wrap"/>
-      <TextBlock Text="更新来源：ifnor/Platform-Tools · GitHub Releases" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
       <TextBlock x:Name="UpdateStatus" TextWrapping="Wrap"/>
       <Expander Header="版本说明" x:Name="ReleaseNotes" IsVisible="False" HorizontalAlignment="Stretch"><ScrollViewer MaxHeight="180"><TextBlock x:Name="NotesText" TextWrapping="Wrap" FontSize="12"/></ScrollViewer></Expander>
       <ProgressBar x:Name="DownloadProgress" IsVisible="False" Minimum="0" Maximum="100" Height="5"/>
