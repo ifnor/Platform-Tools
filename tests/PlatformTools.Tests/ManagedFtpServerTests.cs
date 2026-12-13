@@ -170,15 +170,16 @@ public sealed class ManagedFtpServerTests : IDisposable
             Stream ds = data.GetStream();
             if (ftpsCert is not null)
             {
-                var ssl = new SslStream(ds, leaveInnerStreamOpen: false, (_, presented, _, _) => presented?.GetCertHashString() == ftpsCert.GetCertHashString());
+                var ssl = new SslStream(ds, leaveInnerStreamOpen: true, (_, presented, _, _) => presented?.GetCertHashString() == ftpsCert.GetCertHashString());
                 await ssl.AuthenticateAsClientAsync("localhost");
                 ds = ssl;
             }
             await ds.WriteAsync(payload);
             await ds.FlushAsync();
             if (ds is SslStream s) { await s.ShutdownAsync(); await s.DisposeAsync(); }
+            data.Client.Shutdown(SocketShutdown.Send);
+            Assert.StartsWith("226", await reader.ReadLineAsync());
         }
-        Assert.StartsWith("226", await reader.ReadLineAsync());
     }
 
     private static int ParseEpsvPort(string line)
