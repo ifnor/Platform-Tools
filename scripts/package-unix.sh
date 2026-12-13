@@ -94,6 +94,12 @@ EOF
   cat > "$bundle/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Platform Tools</string><key>CFBundleDisplayName</key><string>Platform Tools</string><key>CFBundleIdentifier</key><string>tools.platform.desktop</string><key>CFBundleVersion</key><string>$bundleVersion</string><key>CFBundleShortVersionString</key><string>$bundleVersion</string><key>CFBundleExecutable</key><string>PlatformToolsLauncher</string><key>NSHighResolutionCapable</key><true/><key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Platform Tools Share File</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleTypeExtensions</key><array><string>ptlink</string></array></dict></array></dict></plist>
 EOF
-  hdiutil create -volname "Platform Tools" -srcfolder "$bundle" -ov -format UDZO "$root/artifacts/PlatformTools-$version-$rid.dmg"
+  codesign --force --deep --sign - "$bundle"
+  ditto -c -k --sequesterRsrc --keepParent "$bundle" "$root/artifacts/PlatformTools-$version-$rid-app.zip"
+  dmg_stage="$root/artifacts/dmg-$rid"
+  rm -rf "$dmg_stage"; mkdir -p "$dmg_stage"
+  cp -R "$bundle" "$dmg_stage/"
+  ln -s /Applications "$dmg_stage/Applications"
+  hdiutil create -volname "Platform Tools" -srcfolder "$dmg_stage" -ov -format UDZO "$root/artifacts/PlatformTools-$version-$rid.dmg"
 fi
 echo "$publish"

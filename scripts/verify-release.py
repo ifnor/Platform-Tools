@@ -17,7 +17,7 @@ def verify(version, directory):
         for suffix in ('-portable.tar.gz', '.deb', '.AppImage'):
             expected.add(f'PlatformTools-{version}-{rid}{suffix}')
     for rid in ('osx-x64', 'osx-arm64'):
-        for suffix in ('-portable.tar.gz', '.dmg'):
+        for suffix in ('-portable.tar.gz', '-app.zip', '.dmg'):
             expected.add(f'PlatformTools-{version}-{rid}{suffix}')
     actual = {p.name for p in root.iterdir() if p.name != 'SHA256SUMS.txt'}
     if actual != expected:
@@ -42,8 +42,12 @@ def verify(version, directory):
                 if any(p.lower() in ('config', '.cloudflared', '..') for p in parts) or entry.lower().endswith('.pem'):
                     raise ValueError(f'Runtime data in {name}: {entry}')
             normalized = {e.replace('\\', '/').removeprefix('./') for e in entries}
-            exe = 'platform-tools' if name.startswith('PlatformTools-CLI-') else ('PlatformTools.exe' if name.endswith('.zip') else 'PlatformTools')
-            cloudflared = 'tools/cloudflared.exe' if name.endswith('.zip') else 'tools/cloudflared'
+            if name.endswith('-app.zip'):
+                exe = 'Platform Tools.app/Contents/MacOS/PlatformTools'
+                cloudflared = 'Platform Tools.app/Contents/MacOS/tools/cloudflared'
+            else:
+                exe = 'platform-tools' if name.startswith('PlatformTools-CLI-') else ('PlatformTools.exe' if name.endswith('.zip') else 'PlatformTools')
+                cloudflared = 'tools/cloudflared.exe' if name.endswith('.zip') else 'tools/cloudflared'
             if not {exe, cloudflared} <= normalized:
                 raise ValueError(f'Missing executable in {name}')
         with path.open('rb') as stream:

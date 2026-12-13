@@ -112,6 +112,7 @@ jobs:
           retention-days: 14
           path: |
             artifacts/*-portable.tar.gz
+            artifacts/*-app.zip
             artifacts/*.deb
             artifacts/*.AppImage
             artifacts/*.dmg
