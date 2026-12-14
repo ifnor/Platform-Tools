@@ -1,4 +1,5 @@
 """Linux headless process tests. Uses a local cloudflared stand-in; never publishes online."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 
 def wait_for(predicate, process, message):
@@ -115,7 +117,10 @@ while True: time.sleep(1)
 
         exported = root / 'web.ptlink'
         def stop_publisher(process, child):
-            assert json.loads(exported.read_text())['Protocol'] == 'https'
+            raw = exported.read_bytes()
+            assert raw[:6] == b'PTLK\x02\x00'
+            assert hashlib.sha256(raw[:-32]).digest() == raw[-32:]
+            assert json.loads(zlib.decompress(raw[6:-32], -zlib.MAX_WBITS))['Protocol'] == 'https'
             process.send_signal(signal.SIGTERM)
         session(['publish', '--url', '8080', '--export', str(exported)], 'Share code:', stop_publisher, 0)
         assert json.loads(run('inspect', '--file', str(exported)).stdout)['Hostname'] == 'https://smoke.trycloudflare.com'
