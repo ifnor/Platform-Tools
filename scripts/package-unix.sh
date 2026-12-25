@@ -24,7 +24,7 @@ else
 fi
 chmod +x "$publish/PlatformTools" "$publish/tools/cloudflared"
 cp "$root/THIRD_PARTY_NOTICES.md" "$publish/"
-tar --exclude='./config' --exclude='./.cloudflared' -C "$publish" -czf "$root/artifacts/PlatformTools-$version-$rid-portable.tar.gz" .
+tar --exclude='./config' --exclude='./.cloudflared' --exclude='*.pdb' -C "$publish" -czf "$root/artifacts/PlatformTools-$version-$rid-portable.tar.gz" .
 if [[ "$rid" == linux-* ]]; then
   arch="$( [[ "$rid" == "linux-arm64" ]] && echo arm64 || echo amd64 )"
   deb="$root/artifacts/deb-$rid"
