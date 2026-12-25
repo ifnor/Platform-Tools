@@ -20,9 +20,12 @@ public partial class MainWindow : Window
     private bool _allowClose;
     private bool _confirmingClose;
     private bool _forceExit;
+    private bool _autoStarted;
     private TrayIcon? _trayIcon;
 
-    public MainWindow()
+    public MainWindow() : this(false) { }
+
+    public MainWindow(bool startMinimized)
     {
         InitializeComponent();
         _ = new Controls.AdaptiveWindowLayout(this, AdaptiveContent);
@@ -48,7 +51,18 @@ public partial class MainWindow : Window
             CloudflareAccountService.Current.Changed -= AccountChanged;
             CloudflareAccountService.Current.Cancel();
         };
-        Opened += async (_, _) => await CloudflareAccountService.Current.RefreshAsync();
+        Opened += async (_, _) =>
+        {
+            await CloudflareAccountService.Current.RefreshAsync();
+            if (!_autoStarted)
+            {
+                _autoStarted = true;
+                foreach (var svc in PublishedServiceManager.Current.Items.Where(s => s.Definition.AutoStart && !s.Definition.ProtectedAccess && s.CanStart).ToArray())
+                    _ = PublishedServiceManager.Current.StartAsync(svc);
+                if (startMinimized && _trayIcon is not null)
+                    Hide();
+            }
+        };
         InitializeTrayIcon();
     }
 

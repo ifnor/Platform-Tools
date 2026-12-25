@@ -111,6 +111,34 @@
               <Button Grid.Column="2" Classes="secondary" Content="注册双击关联" Click="RegisterPtlink_Click" VerticalAlignment="Center"/>
             </Grid>
           </Border>
+
+          <!-- Row 5: Launch at Startup -->
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,14">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftBrush}" Margin="0,0,12,0" VerticalAlignment="Center">
+                <Path Width="17" Height="17" Stretch="Uniform" Data="M12,2V12M16.24,7.76A6,6 0 1,1 7.76,7.76" Stroke="#2CA57B" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="开机自启动" FontWeight="SemiBold" FontSize="13.5"/>
+                <TextBlock Text="登录系统时自动启动 Platform Tools（仅当前用户，无需管理员权限）" Classes="muted" FontSize="11.5" TextWrapping="Wrap"/>
+              </StackPanel>
+              <ToggleSwitch x:Name="LaunchAtStartupSwitch" Grid.Column="2" IsChecked="False" OnContent="" OffContent="" Click="LaunchAtStartup_Click" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+
+          <!-- Row 6: Start Minimized to Tray -->
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,14">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftBrush}" Margin="0,0,12,0" VerticalAlignment="Center">
+                <Path Width="17" Height="17" Stretch="Uniform" Data="M4,17 H20 M7,12 L12,17 L17,12 M12,4 V17" Stroke="#73839A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="启动时最小化到系统托盘" FontWeight="SemiBold" FontSize="13.5"/>
+                <TextBlock Text="静默在后台拉起标记了自动启动的本地服务与隧道" Classes="muted" FontSize="11.5" TextWrapping="Wrap"/>
+              </StackPanel>
+              <ToggleSwitch x:Name="StartMinimizedSwitch" Grid.Column="2" IsChecked="False" OnContent="" OffContent="" Click="StartMinimized_Click" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
         </StackPanel>
       </Border>
 

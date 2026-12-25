@@ -33,7 +33,9 @@ public partial class App : Application
             }
 
             _ipc = ipc;
-            var window = new MainWindow();
+            var startMinimized = (desktop.Args ?? []).Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase))
+                || AppSettingsService.Current.Settings.StartMinimizedToTray;
+            var window = new MainWindow(startMinimized);
             desktop.MainWindow = window;
             if (shareFile is not null) window.Opened += async (_, _) => await window.OpenShareFileAsync(shareFile);
 

@@ -29,6 +29,10 @@ public sealed record ShareProfile(int Version, string Name, string Protocol, str
     public string? ClientPreset { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PairingCode { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? ExpiresAtUtc { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadOnly { get; init; }
     [JsonIgnore]
     public bool IsRemoteControl => Protocol == "remote";
 
@@ -205,6 +209,8 @@ public sealed record ShareProfile(int Version, string Name, string Protocol, str
     {
         var profile = JsonSerializer.Deserialize<ShareProfile>(json) ?? throw new FormatException("分享资料为空。");
         if (profile.Version != 1) throw new FormatException("不支持的分享资料版本。");
+        if (profile.ExpiresAtUtc is { } exp && exp < DateTimeOffset.UtcNow)
+            throw new FormatException($"此分享文件已于 {exp.ToLocalTime():yyyy-MM-dd HH:mm} 过期 / This share profile has expired.");
         if (string.IsNullOrWhiteSpace(profile.Name) || profile.Name.Length > 100) throw new FormatException("服务名称无效。");
         if (profile.Protocol != "remote" && ServiceProtocols.Find(profile.Protocol) is null) throw new FormatException("服务协议无效。");
         if (profile.ClientPreset is { Length: > 0 } && (profile.Protocol != "tcp" || ServiceProtocols.FindPreset(profile.ClientPreset) is null))

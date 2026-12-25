@@ -26,6 +26,7 @@ public partial class ServiceEditor : UserControl
         TunnelNameBox.Text = string.IsNullOrWhiteSpace(_definition.TunnelName) ? "pt-" + _definition.Id.ToString("N") : _definition.TunnelName;
         HostnameBox.Text = _definition.Hostname;
         AccessModeBox.SelectedIndex = _definition.ProtectedAccess ? 1 : 0;
+        AutoStartBox.IsChecked = _definition.AutoStart;
         AccountIdBox.Text = _definition.AccountId;
         AllowedEmailsBox.Text = string.Join(", ", _definition.AllowedEmails);
         SuggestedPortBox.Value = _definition.SuggestedPort;
@@ -38,7 +39,7 @@ public partial class ServiceEditor : UserControl
         Name = NameBox.Text ?? "", LocalAddress = LocalUrlBox.Text ?? "",
         Protocol = ProtocolBox.SelectedIndex switch { 1 => "ssh", 2 => "rdp", 3 => "tcp", 4 => "smb", _ => LocalUrlBox.Text?.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true ? "https" : "http" },
         IsQuick = QuickMode.IsChecked == true, TunnelName = TunnelNameBox.Text ?? "", Hostname = HostnameBox.Text ?? "",
-        ProtectedAccess = AccessModeBox.SelectedIndex == 1, AccountId = AccountIdBox.Text ?? "",
+        ProtectedAccess = AccessModeBox.SelectedIndex == 1, AutoStart = AutoStartBox.IsChecked == true, AccountId = AccountIdBox.Text ?? "",
         AllowedEmails = (AllowedEmailsBox.Text ?? "").Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
         SuggestedPort = (int)(SuggestedPortBox.Value ?? 8080),
         ClientPreset = ProtocolBox.SelectedIndex == 3 && TcpPresetBox.SelectedIndex > 0 ? ServiceProtocols.TcpPresets[TcpPresetBox.SelectedIndex].Id : null

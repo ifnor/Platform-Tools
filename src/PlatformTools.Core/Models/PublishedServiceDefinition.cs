@@ -28,6 +28,7 @@ public sealed record PublishedServiceDefinition
     public int SuggestedPort { get; init; } = 8080;
     public string? ClientPreset { get; init; }
     public bool ProtectedAccess { get; init; }
+    public bool AutoStart { get; init; }
     public string AccountId { get; init; } = "";
     public string[] AllowedEmails { get; init; } = [];
 

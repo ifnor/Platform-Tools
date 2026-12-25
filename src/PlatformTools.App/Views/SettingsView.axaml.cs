@@ -23,6 +23,8 @@ public partial class SettingsView : UserControl
         var settings = AppSettingsService.Current.Settings;
         LanguageBox.SelectedIndex = settings.Language switch { "zh-CN" => 1, "en" => 2, _ => 0 };
         AutoUpdateSwitch.IsChecked = settings.AutoUpdateCloudflared;
+        LaunchAtStartupSwitch.IsChecked = settings.LaunchAtStartup || StartupRegistrationService.IsEnabled();
+        StartMinimizedSwitch.IsChecked = settings.StartMinimizedToTray;
         _initializing = false;
         FileAssociationRow.IsVisible = OperatingSystem.IsWindows();
         RenderAccountState();
@@ -85,6 +87,28 @@ public partial class SettingsView : UserControl
     {
         AppSettingsService.Current.Settings.AutoUpdateCloudflared = AutoUpdateSwitch.IsChecked == true;
         AppSettingsService.Current.Save();
+    }
+
+    private void LaunchAtStartup_Click(object? sender, RoutedEventArgs e)
+    {
+        var enabled = LaunchAtStartupSwitch.IsChecked == true;
+        var minimized = StartMinimizedSwitch.IsChecked == true;
+        try { StartupRegistrationService.SetEnabled(enabled, minimized); }
+        catch { }
+        AppSettingsService.Current.Settings.LaunchAtStartup = enabled;
+        AppSettingsService.Current.Save();
+    }
+
+    private void StartMinimized_Click(object? sender, RoutedEventArgs e)
+    {
+        var minimized = StartMinimizedSwitch.IsChecked == true;
+        AppSettingsService.Current.Settings.StartMinimizedToTray = minimized;
+        AppSettingsService.Current.Save();
+        if (LaunchAtStartupSwitch.IsChecked == true)
+        {
+            try { StartupRegistrationService.SetEnabled(true, minimized); }
+            catch { }
+        }
     }
 
     private void RegisterPtlink_Click(object? sender, RoutedEventArgs e)

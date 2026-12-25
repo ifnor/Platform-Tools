@@ -8,6 +8,12 @@ public sealed class AppSettings
     public string Language { get; set; } = "system";
     public string Theme { get; set; } = "system";
     public bool AutoUpdateCloudflared { get; set; } = true;
+    public bool LaunchAtStartup { get; set; }
+    public bool StartMinimizedToTray { get; set; }
+    public bool UnattendedAccessEnabled { get; set; }
+    public string UnattendedPasscodeSalt { get; set; } = "";
+    public string UnattendedPasscodeHash { get; set; } = "";
+    public List<string> TrustedRemoteDeviceIds { get; set; } = [];
     public List<RecentService> RecentServices { get; set; } = [];
 }
 

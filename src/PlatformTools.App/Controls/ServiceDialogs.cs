@@ -239,6 +239,58 @@ internal static class ServiceDialogs
         finally { input.Text = ""; }
     }
 
+    public static async Task<(bool Confirmed, string? Password, TimeSpan? Ttl)> RequestPtlinkExportAsync(Window owner)
+    {
+        var bodyCard = new Border { Margin = new Thickness(24, 18), Padding = new Thickness(18) };
+        bodyCard.Classes.Add("surface");
+        var body = new StackPanel { Spacing = 12 };
+        var prompt = new TextBlock
+        {
+            Text = LocalizationService.T("可为导出的 .ptlink 二进制文件设置密码与有效期（密码留空仅保留完整性校验）。", "Optionally set a password and expiration for the exported binary .ptlink file."),
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = 12.5
+        };
+        prompt.Classes.Add("muted");
+        var input = new TextBox { PasswordChar = '●', PlaceholderText = LocalizationService.T("密码（可选）", "Password (optional)") };
+        var ttlBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
+        ttlBox.Items.Add(LocalizationService.T("有效期：永不过期", "Expiration: Never"));
+        ttlBox.Items.Add(LocalizationService.T("有效期：1 小时", "Expiration: 1 hour"));
+        ttlBox.Items.Add(LocalizationService.T("有效期：24 小时", "Expiration: 24 hours"));
+        ttlBox.Items.Add(LocalizationService.T("有效期：7 天", "Expiration: 7 days"));
+        body.Children.Add(prompt);
+        body.Children.Add(input);
+        body.Children.Add(ttlBox);
+        bodyCard.Child = body;
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        var cancel = new Button { Content = LocalizationService.T("取消", "Cancel") };
+        var ok = new Button { Content = LocalizationService.T("导出", "Export") };
+        cancel.Classes.Add("secondary"); ok.Classes.Add("primary");
+        buttons.Children.Add(cancel); buttons.Children.Add(ok);
+
+        var title = LocalizationService.T("保护 .ptlink 文件", "Protect .ptlink file");
+        var shell = BuildModernShell(title, "AES-256-GCM · SHA-256", IconKey, bodyCard, buttons);
+        var dialog = Create(owner, title, shell, 500, 360, canResize: false);
+        void Submit()
+        {
+            var pwd = string.IsNullOrEmpty(input.Text) ? null : input.Text;
+            TimeSpan? ttl = ttlBox.SelectedIndex switch
+            {
+                1 => TimeSpan.FromHours(1),
+                2 => TimeSpan.FromHours(24),
+                3 => TimeSpan.FromDays(7),
+                _ => null
+            };
+            input.Text = "";
+            dialog.Close((true, pwd, ttl));
+        }
+        cancel.Click += (_, _) => dialog.Close((false, (string?)null, (TimeSpan?)null));
+        ok.Click += (_, _) => Submit();
+        input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Submit(); e.Handled = true; } };
+        try { return await dialog.ShowDialog<(bool, string?, TimeSpan?)>(owner); }
+        finally { input.Text = ""; }
+    }
+
     public static async Task ShowLogAsync(Window owner, PublishedService service)
     {
         var text = new TextBox

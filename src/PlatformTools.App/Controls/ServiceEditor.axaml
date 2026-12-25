@@ -97,6 +97,8 @@
                 <TextBlock Text="启动时输入 API Token，仅在当前操作内存中使用。" Classes="muted" TextWrapping="Wrap" FontSize="11.5"/>
               </StackPanel>
             </StackPanel>
+
+            <CheckBox x:Name="AutoStartBox" Content="随应用启动自动运行此服务"/>
           </StackPanel>
         </Border>
 
