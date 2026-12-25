@@ -71,14 +71,21 @@ public sealed class RemoteSignalingHost : IAsyncDisposable
                     _quick = quick;
                     var urlTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                     var connected = false;
+                    var lastError = "";
                     quick.PublicUrlReceived += (_, url) => urlTcs.TrySetResult(url);
                     quick.LogReceived += (_, line) =>
                     {
                         LogReceived?.Invoke(this, line);
+                        if (line.Contains("ERR", StringComparison.OrdinalIgnoreCase) || line.Contains("failed", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase))
+                            lastError = line.Trim();
                         if (line.Contains("Registered tunnel connection", StringComparison.OrdinalIgnoreCase))
                             connected = true;
                     };
-                    quick.Exited += (_, code) => urlTcs.TrySetException(new InvalidOperationException($"cloudflared exited ({code})."));
+                    quick.Exited += (_, code) =>
+                    {
+                        var detail = string.IsNullOrWhiteSpace(lastError) ? $"cloudflared exited ({code})." : $"cloudflared exited ({code}): {lastError}";
+                        urlTcs.TrySetException(new InvalidOperationException(detail));
+                    };
 
                     await quick.StartQuickTunnelAsync(localHttp, token);
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -99,13 +106,20 @@ public sealed class RemoteSignalingHost : IAsyncDisposable
                 var named = new NamedTunnelService();
                 _named = named;
                 var connectedTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var namedLastError = "";
                 named.LogReceived += (_, line) =>
                 {
                     LogReceived?.Invoke(this, line);
+                    if (line.Contains("ERR", StringComparison.OrdinalIgnoreCase) || line.Contains("failed", StringComparison.OrdinalIgnoreCase) || line.Contains("error", StringComparison.OrdinalIgnoreCase))
+                        namedLastError = line.Trim();
                     if (line.Contains("Registered tunnel connection", StringComparison.OrdinalIgnoreCase))
                         connectedTcs.TrySetResult();
                 };
-                named.Exited += (_, code) => connectedTcs.TrySetException(new InvalidOperationException($"cloudflared exited ({code})."));
+                named.Exited += (_, code) =>
+                {
+                    var detail = string.IsNullOrWhiteSpace(namedLastError) ? $"cloudflared exited ({code})." : $"cloudflared exited ({code}): {namedLastError}";
+                    connectedTcs.TrySetException(new InvalidOperationException(detail));
+                };
 
                 var prepared = await named.PrepareAsync(options.TunnelName.Trim(), options.Hostname.Trim(), localHttp, token);
                 named.StartPrepared(prepared);
