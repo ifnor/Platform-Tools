@@ -1,22 +1,75 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:m="using:PlatformTools.App.Models" xmlns:c="using:PlatformTools.App.Controls" x:Class="PlatformTools.App.Views.PublishView">
-  <Grid RowDefinitions="Auto,*" Margin="36,20,36,28">
-    <StackPanel Spacing="16" Margin="0,0,0,18">
+  <Grid RowDefinitions="Auto,*" Margin="32,18,32,26" MaxWidth="940" HorizontalAlignment="Stretch">
+    <StackPanel Spacing="14" Margin="0,0,0,14">
+      <!-- Modern Header Row with Grouped Actions -->
       <Grid ColumnDefinitions="*,Auto">
-        <StackPanel Spacing="7"><TextBlock Text="发布服务" FontSize="28" FontWeight="Bold"/><TextBlock Text="多个服务可同时运行，配置会自动保留。" Classes="muted" FontSize="13" TextWrapping="Wrap"/></StackPanel>
-        <Button Grid.Column="1" Classes="primary" x:Name="AddButton" Content="新增服务" Click="Add_Click" VerticalAlignment="Center" Margin="16,0,0,0"/>
+        <StackPanel Spacing="4">
+          <TextBlock Text="发布服务" FontSize="24" FontWeight="Bold"/>
+          <TextBlock Text="多个服务可同时运行，配置会自动保留。" Classes="muted" FontSize="12.5" TextWrapping="Wrap"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Classes="quiet" Content="账号设置" Click="AccountSettings_Click"/>
+          <Button Classes="secondary" Content="服务端管理" Click="ManageServer_Click"/>
+          <Button Classes="primary" x:Name="AddButton" Content="新增服务" Click="Add_Click"/>
+        </StackPanel>
       </Grid>
-      <Grid ColumnDefinitions="*,12,*,12,*">
-        <Border Classes="surface" Padding="18,14" CornerRadius="12"><StackPanel Spacing="6"><TextBlock Text="服务总数" Classes="eyebrow"/><TextBlock x:Name="TotalCountText" Text="0" FontSize="25" FontWeight="SemiBold"/></StackPanel></Border>
-        <Border Grid.Column="2" Classes="surface" Padding="18,14" CornerRadius="12"><StackPanel Spacing="6"><TextBlock Text="运行中" Classes="eyebrow"/><TextBlock x:Name="RunningCountText" Text="0" FontSize="25" FontWeight="SemiBold" Foreground="#36B58B"/></StackPanel></Border>
-        <Border Grid.Column="4" Classes="surface" Padding="18,14" CornerRadius="12"><StackPanel Spacing="6"><TextBlock Text="异常" Classes="eyebrow"/><TextBlock x:Name="FailedCountText" Text="0" FontSize="25" FontWeight="SemiBold" Foreground="#D57A31"/></StackPanel></Border>
+
+      <!-- Modern KPI Stat Cards -->
+      <Grid ColumnDefinitions="*,14,*,14,*">
+        <Border Classes="surface" Padding="18,14" CornerRadius="16">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Text="服务总数" Classes="eyebrow"/>
+              <TextBlock x:Name="TotalCountText" Text="0" FontSize="24" FontWeight="Bold"/>
+            </StackPanel>
+            <Border Grid.Column="1" Width="38" Height="38" CornerRadius="11" Background="{DynamicResource AccentSoftBrush}" VerticalAlignment="Center">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M4,6 H20 M4,12 H20 M4,18 H20" Stroke="#1677FF" StrokeThickness="2" StrokeLineCap="Round"/>
+            </Border>
+          </Grid>
+        </Border>
+        <Border Grid.Column="2" Classes="surface" Padding="18,14" CornerRadius="16">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Text="运行中" Classes="eyebrow"/>
+              <TextBlock x:Name="RunningCountText" Text="0" FontSize="24" FontWeight="Bold" Foreground="#2CA57B"/>
+            </StackPanel>
+            <Border Grid.Column="1" Width="38" Height="38" CornerRadius="11" Background="#1A36B58B" VerticalAlignment="Center">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M5,13 L9,17 L19,7" Stroke="#2CA57B" StrokeThickness="2.2" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Border>
+          </Grid>
+        </Border>
+        <Border Grid.Column="4" Classes="surface" Padding="18,14" CornerRadius="16">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <TextBlock Text="异常" Classes="eyebrow"/>
+              <TextBlock x:Name="FailedCountText" Text="0" FontSize="24" FontWeight="Bold" Foreground="#D57A31"/>
+            </StackPanel>
+            <Border Grid.Column="1" Width="38" Height="38" CornerRadius="11" Background="#1AD57A31" VerticalAlignment="Center">
+              <Path Width="18" Height="18" Stretch="Uniform" Data="M12,8 V13 M12,16.5 V17 M12,3 L21,19 H3 Z" Stroke="#D57A31" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Border>
+          </Grid>
+        </Border>
       </Grid>
-      <Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="SummaryText" Classes="muted" FontSize="12" VerticalAlignment="Center"/><WrapPanel Grid.Column="1"><Button Classes="quiet" Content="服务端管理" Click="ManageServer_Click"/><Button Classes="quiet" Content="账号设置" Click="AccountSettings_Click"/></WrapPanel></Grid>
-      <TextBlock x:Name="MessageText" Foreground="#D57A31" TextWrapping="Wrap" IsVisible="False"/>
+
+      <TextBlock x:Name="SummaryText" Classes="muted" FontSize="12"/>
+      <TextBlock x:Name="MessageText" Foreground="#D57A31" FontSize="12" TextWrapping="Wrap" IsVisible="False"/>
     </StackPanel>
+
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel>
-        <Border x:Name="EmptyState" Classes="surface" Padding="32" MinHeight="220"><StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="14"><Border Width="52" Height="52" Background="{DynamicResource AccentSoftBrush}" CornerRadius="16" HorizontalAlignment="Center"><TextBlock Text="＋" FontSize="28" Foreground="#3087EF" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><TextBlock Text="还没有发布服务" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Center"/><TextBlock Text="添加本地网页、接口或远程连接，按需独立启动。" Classes="muted" FontSize="13" TextWrapping="Wrap"/><Button Classes="primary" Content="新增服务" Click="Add_Click" HorizontalAlignment="Center"/></StackPanel></Border>
-        <ItemsControl x:Name="ServiceItems"><ItemsControl.ItemTemplate><DataTemplate x:DataType="m:PublishedService"><c:PublishedServiceRow ActionRequested="ServiceAction_Requested"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+        <Border x:Name="EmptyState" Classes="surface" Padding="32" MinHeight="230">
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+            <Border Width="52" Height="52" Background="{DynamicResource AccentSoftBrush}" CornerRadius="16" HorizontalAlignment="Center">
+              <Path Width="22" Height="22" Stretch="Uniform" Data="M12,5 V19 M5,12 H19" Stroke="#1677FF" StrokeThickness="2.2" StrokeLineCap="Round"/>
+            </Border>
+            <TextBlock Text="还没有发布服务" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+            <TextBlock Text="添加本地网页、接口或远程连接，按需独立启动。" Classes="muted" FontSize="12.5" TextWrapping="Wrap"/>
+            <Button Classes="primary" Content="新增服务" Click="Add_Click" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+        <ItemsControl x:Name="ServiceItems">
+          <ItemsControl.ItemTemplate><DataTemplate x:DataType="m:PublishedService"><c:PublishedServiceRow ActionRequested="ServiceAction_Requested"/></DataTemplate></ItemsControl.ItemTemplate>
+        </ItemsControl>
       </StackPanel>
     </ScrollViewer>
   </Grid>

@@ -3,10 +3,10 @@
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="PageBrush" Color="#F6F9FE"/><SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/><SolidColorBrush x:Key="SoftBrush" Color="#F2F6FC"/><SolidColorBrush x:Key="LineBrush" Color="#E3EBF5"/><SolidColorBrush x:Key="InkBrush" Color="#14243D"/><SolidColorBrush x:Key="MutedBrush" Color="#73839A"/><SolidColorBrush x:Key="AccentSoftBrush" Color="#E9F2FF"/>
+          <SolidColorBrush x:Key="PageBrush" Color="#F4F7FB"/><SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/><SolidColorBrush x:Key="SoftBrush" Color="#EFF4FA"/><SolidColorBrush x:Key="InputBrush" Color="#F8FAFD"/><SolidColorBrush x:Key="LineBrush" Color="#E2E8F2"/><SolidColorBrush x:Key="InkBrush" Color="#111D32"/><SolidColorBrush x:Key="MutedBrush" Color="#6C7C94"/><SolidColorBrush x:Key="AccentSoftBrush" Color="#E8F2FF"/>
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="PageBrush" Color="#101827"/><SolidColorBrush x:Key="SurfaceBrush" Color="#192437"/><SolidColorBrush x:Key="SoftBrush" Color="#202E43"/><SolidColorBrush x:Key="LineBrush" Color="#2D3C52"/><SolidColorBrush x:Key="InkBrush" Color="#ECF3FF"/><SolidColorBrush x:Key="MutedBrush" Color="#A4B5CC"/><SolidColorBrush x:Key="AccentSoftBrush" Color="#223E62"/>
+          <SolidColorBrush x:Key="PageBrush" Color="#0E1523"/><SolidColorBrush x:Key="SurfaceBrush" Color="#172234"/><SolidColorBrush x:Key="SoftBrush" Color="#1E2C42"/><SolidColorBrush x:Key="InputBrush" Color="#1C293E"/><SolidColorBrush x:Key="LineBrush" Color="#2A3A52"/><SolidColorBrush x:Key="InkBrush" Color="#ECF3FF"/><SolidColorBrush x:Key="MutedBrush" Color="#9FB1C8"/><SolidColorBrush x:Key="AccentSoftBrush" Color="#1F3B61"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
       <ControlTheme x:Key="{x:Type c:ActionCard}" TargetType="c:ActionCard">
@@ -27,7 +27,7 @@
   </Styles.Resources>
   <Style Selector="TextBlock"><Setter Property="Foreground" Value="{DynamicResource InkBrush}"/></Style>
   <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/></Style>
-  <Style Selector="Border.surface"><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="20"/><Setter Property="BoxShadow" Value="0 4 18 0 #0C14243D"/></Style>
+  <Style Selector="Border.surface"><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="16"/><Setter Property="BoxShadow" Value="0 2 12 0 #0A14243D"/></Style>
   <Style Selector="Button"><Setter Property="CornerRadius" Value="9"/><Setter Property="Padding" Value="14,9"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/></Style>
   <Style Selector="Button.secondary"><Setter Property="Background" Value="{DynamicResource SoftBrush}"/><Setter Property="Foreground" Value="{DynamicResource InkBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
   <Style Selector="Button.secondary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/><Setter Property="BorderBrush" Value="#69A7FF"/></Style>
@@ -40,10 +40,54 @@
   <Style Selector="Button.danger:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#18DA6262"/><Setter Property="Foreground" Value="#DA6262"/></Style>
   <Style Selector="Button.quiet:disabled /template/ ContentPresenter"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="Opacity" Value="0.45"/></Style>
   <Style Selector="Button.secondary:disabled /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SoftBrush}"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="Opacity" Value="0.5"/></Style>
-  <Style Selector="TextBox"><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="12,10"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
-  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="#3087EF"/><Setter Property="BorderThickness" Value="1.5"/></Style>
-  <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="12,10"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/></Style>
-  <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="BorderBrush" Value="#69A7FF"/></Style>
+  <Style Selector="TextBox"><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="12,9"/><Setter Property="MinHeight" Value="38"/><Setter Property="Background" Value="{DynamicResource InputBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/></Style>
+  <Style Selector="TextBox:pointerover /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="#93BEFF"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/></Style>
+  <Style Selector="TextBox:focus /template/ Border#PART_BorderElement"><Setter Property="BorderBrush" Value="#1677FF"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/></Style>
+  <Style Selector="TextBox:disabled /template/ Border#PART_BorderElement"><Setter Property="Background" Value="{DynamicResource SoftBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="Opacity" Value="0.6"/></Style>
+
+  <!-- Modern ComboBox & Floating Rounded Popup -->
+  <Style Selector="ComboBox"><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="12,9"/><Setter Property="MinHeight" Value="38"/><Setter Property="Background" Value="{DynamicResource InputBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Cursor" Value="Hand"/></Style>
+  <Style Selector="ComboBox:pointerover /template/ Border#Background"><Setter Property="BorderBrush" Value="#93BEFF"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/></Style>
+  <Style Selector="ComboBox:dropdownopen /template/ Border#Background"><Setter Property="BorderBrush" Value="#1677FF"/><Setter Property="BorderThickness" Value="1.5"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/></Style>
+  <Style Selector="ComboBox:disabled /template/ Border#Background"><Setter Property="Background" Value="{DynamicResource SoftBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="Opacity" Value="0.6"/></Style>
+  <Style Selector="ComboBox /template/ Border#PopupBorder"><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="4"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="BoxShadow" Value="0 10 28 0 #2414243D"/></Style>
+  <Style Selector="ComboBoxItem"><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="10,8"/><Setter Property="Margin" Value="2,1"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/></Style>
+  <Style Selector="ComboBoxItem:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SoftBrush}"/></Style>
+  <Style Selector="ComboBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/><Setter Property="Foreground" Value="#1677FF"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+
+  <!-- Modern NumericUpDown (integer-only: ports, quotas, limits) -->
+  <Style Selector="NumericUpDown"><Setter Property="CornerRadius" Value="10"/><Setter Property="Background" Value="{DynamicResource InputBrush}"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="MinHeight" Value="38"/><Setter Property="FormatString" Value="0"/><Setter Property="Increment" Value="1"/><Setter Property="ParsingNumberStyle" Value="Integer"/></Style>
+  <Style Selector="NumericUpDown /template/ ButtonSpinner"><Setter Property="CornerRadius" Value="10"/><Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/><Setter Property="Background" Value="{DynamicResource InputBrush}"/></Style>
+  <Style Selector="NumericUpDown /template/ ButtonSpinner RepeatButton"><Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/></Style>
+  <Style Selector="NumericUpDown /template/ TextBox"><Setter Property="BorderThickness" Value="0"/><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="10,7"/><Setter Property="MinHeight" Value="34"/></Style>
+
+  <!-- Modern Segmented Pill RadioButton -->
+  <Style Selector="RadioButton.seg">
+    <Setter Property="HorizontalAlignment" Value="Stretch"/>
+    <Setter Property="HorizontalContentAlignment" Value="Center"/>
+    <Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Padding" Value="12,7"/>
+    <Setter Property="FontSize" Value="12.5"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="CornerRadius" Value="8"/>
+    <Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border x:Name="SegBg" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="RadioButton.seg:pointerover /template/ Border#SegBg"><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/><Setter Property="Opacity" Value="0.7"/></Style>
+  <Style Selector="RadioButton.seg:checked"><Setter Property="Foreground" Value="{DynamicResource InkBrush}"/><Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/></Style>
+  <Style Selector="RadioButton.seg:checked /template/ Border#SegBg"><Setter Property="BoxShadow" Value="0 1 4 0 #1814243D"/></Style>
+  <Style Selector="RadioButton.seg:disabled"><Setter Property="Opacity" Value="0.45"/></Style>
+
+  <Style Selector="CheckBox"><Setter Property="FontSize" Value="13"/></Style>
+  <Style Selector="RadioButton"><Setter Property="FontSize" Value="13"/></Style>
   <Style Selector="Border.inset"><Setter Property="Background" Value="{DynamicResource SoftBrush}"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="14,12"/></Style>
-  <Style Selector="TextBlock.eyebrow"><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/></Style>
+  <Style Selector="TextBlock.eyebrow"><Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/></Style>
 </Styles>

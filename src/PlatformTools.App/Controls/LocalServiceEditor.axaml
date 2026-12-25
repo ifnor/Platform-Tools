@@ -1,25 +1,52 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.LocalServiceEditor">
-  <StackPanel Spacing="10">
-    <TextBlock Text="本地服务来源" FontWeight="SemiBold"/>
-    <ComboBox x:Name="SourceBox" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Source_Changed">
-      <ComboBoxItem Content="已有服务"/><ComboBoxItem Content="创建 HTTP 服务"/><ComboBoxItem Content="创建 HTTPS 服务"/>
-    </ComboBox>
-    <Border x:Name="BuiltInOptions" Classes="inset" Padding="14" IsVisible="False">
-      <StackPanel Spacing="10">
-        <TextBlock Text="先启动本地服务，再按需发布。仅监听本机；停止或退出应用会关闭服务，原文件保留。" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-        <TextBlock Text="本地监听端口" FontWeight="SemiBold"/>
-        <WrapPanel><NumericUpDown x:Name="PortBox" Minimum="1024" Maximum="65535" Value="8787" Width="160" Margin="0,0,10,6"/><Button Classes="secondary" Content="选择可用端口" Click="ChoosePort_Click"/></WrapPanel>
-        <TextBlock Text="网站目录（可选）" FontWeight="SemiBold"/>
-        <TextBox x:Name="FolderBox" PlaceholderText="留空启动空 HTTP 服务；或输入目录的绝对路径"/>
-        <Button Classes="secondary" Content="选择目录" Click="ChooseFolder_Click" HorizontalAlignment="Left"/>
-        <TextBlock Text="仅提供指定目录的静态文件和 index.html；不生成页面，不列出目录，不提供上传。未指定目录时，根路径返回 204。已有 API 请使用已有服务映射。" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-        <StackPanel x:Name="TlsOptions" IsVisible="False" Spacing="8">
-          <TextBlock Text="PEM 证书路径" FontWeight="SemiBold"/><TextBox x:Name="CertificateBox"/>
-          <TextBlock Text="PEM 私钥路径" FontWeight="SemiBold"/><TextBox x:Name="PrivateKeyBox"/>
-          <TextBlock Text="证书与私钥必须位于网站目录之外。使用未加密 PEM 私钥；配置仅保存路径。客户端和 CF 需信任证书，证书需包含 127.0.0.1，不会跳过 TLS 校验。仅需公网 HTTPS 时，可创建 HTTP 服务，由 CF 提供公网 HTTPS。" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+  <StackPanel Spacing="12">
+    <StackPanel Spacing="6">
+      <TextBlock Text="本地服务来源" Classes="eyebrow"/>
+      <Border Background="{DynamicResource SoftBrush}" CornerRadius="10" Padding="3">
+        <Grid ColumnDefinitions="*,*,*">
+          <RadioButton x:Name="ExistingSourceBtn" Classes="seg" Content="已有服务" GroupName="local-source" IsChecked="True" Click="SourceSeg_Click"/>
+          <RadioButton x:Name="HttpSourceBtn" Grid.Column="1" Classes="seg" Content="创建 HTTP 服务" GroupName="local-source" Click="SourceSeg_Click"/>
+          <RadioButton x:Name="HttpsSourceBtn" Grid.Column="2" Classes="seg" Content="创建 HTTPS 服务" GroupName="local-source" Click="SourceSeg_Click"/>
+        </Grid>
+      </Border>
+    </StackPanel>
+
+    <StackPanel x:Name="BuiltInOptions" Spacing="12" IsVisible="False">
+      <Grid ColumnDefinitions="185,12,*">
+        <StackPanel Spacing="5">
+          <TextBlock Text="本地监听端口" Classes="eyebrow"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <NumericUpDown x:Name="PortBox" Minimum="1024" Maximum="65535" Value="8787"/>
+            <Button Grid.Column="1" Classes="secondary" Content="随机" ToolTip.Tip="选择可用端口" Padding="10,9" Click="ChoosePort_Click"/>
+          </Grid>
         </StackPanel>
+
+        <StackPanel Grid.Column="2" Spacing="5">
+          <TextBlock Text="网站目录（可选）" Classes="eyebrow"/>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox x:Name="FolderBox" FontFamily="Consolas, Menlo, monospace" FontSize="12.5" PlaceholderText="留空启动空服务，或选择静态目录"/>
+            <Button Grid.Column="1" Classes="secondary" Content="选择目录" Click="ChooseFolder_Click"/>
+          </Grid>
+        </StackPanel>
+      </Grid>
+
+      <StackPanel x:Name="TlsOptions" IsVisible="False" Spacing="10">
+        <Grid ColumnDefinitions="*,12,*">
+          <StackPanel Spacing="5">
+            <TextBlock Text="PEM 证书路径" Classes="eyebrow"/>
+            <TextBox x:Name="CertificateBox" FontFamily="Consolas, Menlo, monospace" FontSize="12.5" PlaceholderText="证书绝对路径（须在目录外）"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Spacing="5">
+            <TextBlock Text="PEM 私钥路径" Classes="eyebrow"/>
+            <TextBox x:Name="PrivateKeyBox" FontFamily="Consolas, Menlo, monospace" FontSize="12.5" PlaceholderText="未加密 PEM 私钥路径"/>
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="证书需包含 127.0.0.1 且与私钥位于目录之外；仅需公网 HTTPS 时建议使用内置 HTTP 由 CF 托管 HTTPS。" Classes="muted" FontSize="11.5" TextWrapping="Wrap"/>
       </StackPanel>
-    </Border>
-    <TextBlock x:Name="NoticeText" Foreground="#D57A31" TextWrapping="Wrap"/>
+
+      <TextBlock Text="仅监听 127.0.0.1，提供静态文件与 index.html；未指定目录时根路径返回 204，退出应用自动关闭。" Classes="muted" FontSize="11.5" TextWrapping="Wrap"/>
+    </StackPanel>
+
+    <TextBlock x:Name="NoticeText" Foreground="#D57A31" FontSize="12" TextWrapping="Wrap" IsVisible="False"/>
   </StackPanel>
 </UserControl>

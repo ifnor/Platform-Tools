@@ -11,13 +11,17 @@ namespace PlatformTools.App.Controls;
 public partial class LocalServiceEditor : UserControl
 {
     public event EventHandler? SourceChanged;
-    public string Kind => SourceBox.SelectedIndex switch { 1 => "http", 2 => "https", _ => "existing" };
+    public string Kind => HttpsSourceBtn?.IsChecked == true ? "https" : HttpSourceBtn?.IsChecked == true ? "http" : "existing";
     public bool IsBuiltIn => Kind != "existing";
     public LocalServiceEditor() => InitializeComponent();
 
     public void Load(PublishedServiceDefinition definition)
     {
-        SourceBox.SelectedIndex = definition.LocalServiceKind switch { "http" or "test-page" or "files" => 1, "https" => 2, _ => 0 };
+        var isHttp = definition.LocalServiceKind is "http" or "test-page" or "files";
+        var isHttps = definition.LocalServiceKind == "https";
+        ExistingSourceBtn.IsChecked = !isHttp && !isHttps;
+        HttpSourceBtn.IsChecked = isHttp;
+        HttpsSourceBtn.IsChecked = isHttps;
         FolderBox.Text = definition.SharedDirectory;
         CertificateBox.Text = definition.CertificatePath;
         PrivateKeyBox.Text = definition.PrivateKeyPath;
@@ -38,7 +42,7 @@ public partial class LocalServiceEditor : UserControl
         ClientPreset = IsBuiltIn ? null : definition.ClientPreset
     };
 
-    private void Source_Changed(object? sender, SelectionChangedEventArgs e)
+    private void SourceSeg_Click(object? sender, RoutedEventArgs e)
     {
         if (BuiltInOptions is null) return;
         Refresh(); SourceChanged?.Invoke(this, EventArgs.Empty);
@@ -47,8 +51,8 @@ public partial class LocalServiceEditor : UserControl
     private void ChoosePort_Click(object? sender, RoutedEventArgs e) => ChoosePort();
     private void ChoosePort()
     {
-        try { PortBox.Value = ClientConnectionService.SuggestAvailablePort(); NoticeText.Text = ""; }
-        catch (Exception ex) { NoticeText.Text = ex.Message; }
+        try { PortBox.Value = ClientConnectionService.SuggestAvailablePort(); NoticeText.Text = ""; NoticeText.IsVisible = false; }
+        catch (Exception ex) { NoticeText.Text = ex.Message; NoticeText.IsVisible = true; }
     }
     private async void ChooseFolder_Click(object? sender, RoutedEventArgs e)
     {
@@ -64,7 +68,8 @@ public partial class LocalServiceEditor : UserControl
                 FolderBox.Text = path;
             }
             NoticeText.Text = "";
+            NoticeText.IsVisible = false;
         }
-        catch (Exception ex) { NoticeText.Text = ex.Message; }
+        catch (Exception ex) { NoticeText.Text = ex.Message; NoticeText.IsVisible = true; }
     }
 }

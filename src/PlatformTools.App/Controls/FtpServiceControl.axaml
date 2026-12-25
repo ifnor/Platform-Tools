@@ -1,66 +1,127 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Controls.FtpServiceControl">
   <Grid RowDefinitions="Auto,*,Auto">
-    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,18">
+    <Border x:Name="HeaderBar" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="24,16">
       <Grid ColumnDefinitions="Auto,*">
         <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
-          <Path Width="19" Height="19" Stretch="Uniform" Data="M3,6 A2,2 0 0 1 5,4 H10 L12,6 H19 A2,2 0 0 1 21,8 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 Z" Fill="#3087EF"/>
+          <Path Width="19" Height="19" Stretch="Uniform" Data="M3,6 A2,2 0 0 1 5,4 H10 L12,6 H19 A2,2 0 0 1 21,8 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 Z" Fill="#1677FF"/>
         </Border>
         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="本地 FTP 服务" FontSize="17" FontWeight="SemiBold"/>
-          <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" Classes="muted" FontSize="12"/>
+          <TextBlock Text="本地 FTP 服务" FontSize="16" FontWeight="Bold"/>
+          <TextBlock x:Name="DescriptionText" TextWrapping="Wrap" Classes="muted" FontSize="11.5"/>
         </StackPanel>
       </Grid>
     </Border>
-    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="24,18">
-      <StackPanel Spacing="14" Margin="0,0,0,12">
-        <StackPanel Spacing="4">
-          <TextBlock Text="服务端引擎" FontWeight="SemiBold"/>
-          <ComboBox x:Name="EngineBox" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Engine_Changed">
-            <ComboBoxItem Content="内置 FTP / 显式 FTPS 引擎（支持配额、连接数、原子上传与 TLS）"/>
-            <ComboBoxItem Content="rclone 外部依赖引擎（仅明文 FTP）"/>
-          </ComboBox>
-        </StackPanel>
-        <Border x:Name="RcloneDependencyPanel" Classes="inset" IsVisible="False">
-          <StackPanel Spacing="8">
-            <TextBlock x:Name="DependencyText" TextWrapping="Wrap"/>
-            <Button x:Name="InstallButton" Classes="secondary" Content="安装 FTP 依赖" Click="Install_Click" HorizontalAlignment="Left"/>
+
+    <ScrollViewer x:Name="BodyScroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="24,18">
+      <StackPanel Spacing="12" Margin="0,0,0,8">
+        <!-- Status & Actions Card -->
+        <Border Classes="surface" Padding="16">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <StackPanel Spacing="3" VerticalAlignment="Center">
+              <TextBlock Text="运行状态" Classes="eyebrow"/>
+              <TextBlock x:Name="StateText" FontWeight="SemiBold" FontSize="13" TextWrapping="Wrap"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="StartButton" Classes="primary" Content="启动 FTP" Click="Start_Click"/>
+              <Button x:Name="StopButton" Classes="secondary danger" Content="停止 FTP" Click="Stop_Click"/>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <!-- Engine Card -->
+        <Border Classes="surface" Padding="16">
+          <StackPanel Spacing="10">
+            <StackPanel Spacing="5">
+              <TextBlock Text="服务端引擎" Classes="eyebrow"/>
+              <ComboBox x:Name="EngineBox" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Engine_Changed">
+                <ComboBoxItem Content="内置 FTP / 显式 FTPS 引擎（支持配额、连接数、原子上传与 TLS）"/>
+                <ComboBoxItem Content="rclone 外部依赖引擎（仅明文 FTP）"/>
+              </ComboBox>
+            </StackPanel>
+            <Border x:Name="RcloneDependencyPanel" Classes="inset" IsVisible="False">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock x:Name="DependencyText" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                <Button x:Name="InstallButton" Grid.Column="1" Classes="secondary" Content="安装 FTP 依赖" Click="Install_Click"/>
+              </Grid>
+            </Border>
           </StackPanel>
         </Border>
-        <StackPanel x:Name="Fields" Spacing="10">
-          <StackPanel Spacing="4"><TextBlock Text="FTP 根目录" FontWeight="SemiBold"/><TextBox x:Name="RootBox"/></StackPanel>
-          <StackPanel Spacing="4"><TextBlock Text="FTP 用户名" FontWeight="SemiBold"/><TextBox x:Name="UserBox" Text="ftpuser"/></StackPanel>
-          <StackPanel Spacing="4"><TextBlock Text="FTP 密码（仅本次启动，不保存）" FontWeight="SemiBold"/><TextBox x:Name="PasswordBox" PasswordChar="●"/></StackPanel>
-          <StackPanel Spacing="4"><TextBlock Text="控制端口" FontWeight="SemiBold"/><NumericUpDown x:Name="PortBox" Value="2121" Minimum="1024" Maximum="65535"/></StackPanel>
-          <StackPanel Spacing="4">
-            <TextBlock Text="被动端口范围" FontWeight="SemiBold"/>
-            <Grid ColumnDefinitions="*,12,*"><NumericUpDown x:Name="PassiveStartBox" Value="30000" Minimum="1024" Maximum="65535"/><NumericUpDown Grid.Column="2" x:Name="PassiveEndBox" Value="30009" Minimum="1024" Maximum="65535"/></Grid>
-          </StackPanel>
-          <CheckBox x:Name="WritableBox" Content="允许写入、覆盖和删除（默认只读）"/>
-          <Border x:Name="ManagedOptionsPanel" Classes="inset" Padding="14">
-            <StackPanel Spacing="10">
+
+        <!-- Auth & Network Card -->
+        <Border Classes="surface" Padding="16">
+          <StackPanel x:Name="Fields" Spacing="12">
+            <StackPanel Spacing="5">
+              <TextBlock Text="FTP 根目录" Classes="eyebrow"/>
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="RootBox" FontFamily="Consolas, Menlo, monospace" PlaceholderText="专用共享目录的绝对路径"/>
+                <Button Grid.Column="1" Classes="secondary" Content="选择目录" Click="ChooseRoot_Click"/>
+              </Grid>
+            </StackPanel>
+            <Grid ColumnDefinitions="*,12,*">
+              <StackPanel Spacing="5">
+                <TextBlock Text="FTP 用户名（留空可匿名）" Classes="eyebrow"/>
+                <TextBox x:Name="UserBox" PlaceholderText="留空则允许匿名访问"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="5">
+                <TextBlock Text="FTP 密码（留空免密，不保存）" Classes="eyebrow"/>
+                <TextBox x:Name="PasswordBox" PasswordChar="●" PlaceholderText="留空则无需密码"/>
+              </StackPanel>
+            </Grid>
+            <Grid ColumnDefinitions="1*,12,1*,8,1*">
+              <StackPanel Spacing="5">
+                <TextBlock Text="控制端口" Classes="eyebrow"/>
+                <NumericUpDown x:Name="PortBox" Value="2121" Minimum="1024" Maximum="65535"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="5">
+                <TextBlock Text="被动端口范围" Classes="eyebrow"/>
+                <NumericUpDown x:Name="PassiveStartBox" Value="30000" Minimum="1024" Maximum="65535"/>
+              </StackPanel>
+              <StackPanel Grid.Column="4" Spacing="5" VerticalAlignment="Bottom">
+                <NumericUpDown x:Name="PassiveEndBox" Value="30009" Minimum="1024" Maximum="65535"/>
+              </StackPanel>
+            </Grid>
+
+            <CheckBox x:Name="WritableBox" Content="允许写入、覆盖和删除（默认只读）"/>
+
+            <StackPanel x:Name="ManagedOptionsPanel" Spacing="10">
               <Grid ColumnDefinitions="*,12,*">
-                <StackPanel Spacing="4"><TextBlock Text="最大连接数" FontWeight="SemiBold"/><NumericUpDown x:Name="MaxConnectionsBox" Value="32" Minimum="1" Maximum="256"/></StackPanel>
-                <StackPanel Grid.Column="2" Spacing="4"><TextBlock Text="上传配额 (MiB，0=不限)" FontWeight="SemiBold"/><NumericUpDown x:Name="QuotaBox" Value="0" Minimum="0" Maximum="1048576"/></StackPanel>
+                <StackPanel Spacing="5">
+                  <TextBlock Text="最大连接数" Classes="eyebrow"/>
+                  <NumericUpDown x:Name="MaxConnectionsBox" Value="32" Minimum="1" Maximum="256"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="5">
+                  <TextBlock Text="上传配额 (MiB，0=不限)" Classes="eyebrow"/>
+                  <NumericUpDown x:Name="QuotaBox" Value="0" Minimum="0" Maximum="1048576"/>
+                </StackPanel>
               </Grid>
               <CheckBox x:Name="EnableFtpsBox" Content="启用显式 FTPS (AUTH TLS + PBSZ 0 + PROT P)" Click="Ftps_Changed"/>
-              <StackPanel x:Name="FtpsCertPanel" Spacing="8" IsVisible="False">
-                <StackPanel Spacing="4"><TextBlock Text="PEM 证书路径" FontWeight="SemiBold"/><TextBox x:Name="FtpsCertBox" PlaceholderText="证书绝对路径（须在共享目录之外）"/></StackPanel>
-                <StackPanel Spacing="4"><TextBlock Text="PEM 私钥路径" FontWeight="SemiBold"/><TextBox x:Name="FtpsKeyBox" PlaceholderText="未加密 PEM 私钥绝对路径"/></StackPanel>
-              </StackPanel>
+              <Grid x:Name="FtpsCertPanel" ColumnDefinitions="*,12,*" IsVisible="False">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="PEM 证书路径" Classes="eyebrow"/>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox x:Name="FtpsCertBox" FontFamily="Consolas, Menlo, monospace" PlaceholderText="证书绝对路径（目录外）"/>
+                    <Button Grid.Column="1" Classes="secondary" Content="浏览" Padding="10,9" Click="ChooseCert_Click"/>
+                  </Grid>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="PEM 私钥路径" Classes="eyebrow"/>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                    <TextBox x:Name="FtpsKeyBox" FontFamily="Consolas, Menlo, monospace" PlaceholderText="未加密 PEM 私钥路径"/>
+                    <Button Grid.Column="1" Classes="secondary" Content="浏览" Padding="10,9" Click="ChooseKey_Click"/>
+                  </Grid>
+                </StackPanel>
+              </Grid>
             </StackPanel>
-          </Border>
-        </StackPanel>
-        <TextBlock x:Name="StateText" TextWrapping="Wrap"/>
-        <TextBlock x:Name="MessageText" TextWrapping="Wrap" Foreground="#D57A31"/>
-        <ProgressBar x:Name="BusyProgress" IsIndeterminate="True" IsVisible="False" Height="4"/>
+          </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="MessageText" FontSize="12" TextWrapping="Wrap" Foreground="#D57A31"/>
+        <ProgressBar x:Name="BusyProgress" IsIndeterminate="True" IsVisible="False" Height="4" CornerRadius="2"/>
       </StackPanel>
     </ScrollViewer>
-    <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="24,14">
-      <WrapPanel HorizontalAlignment="Right">
-        <Button x:Name="StartButton" Classes="primary" Content="启动 FTP" Click="Start_Click" Margin="0,0,8,0"/>
-        <Button x:Name="StopButton" Classes="secondary" Content="停止 FTP" Click="Stop_Click" Margin="0,0,8,0"/>
-        <Button x:Name="CloseButton" Classes="quiet" Content="关闭" Click="Close_Click"/>
-      </WrapPanel>
+
+    <Border x:Name="FooterBar" Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="24,14">
+      <Button x:Name="CloseButton" Classes="secondary" Content="关闭" Click="Close_Click" HorizontalAlignment="Right"/>
     </Border>
   </Grid>
 </UserControl>

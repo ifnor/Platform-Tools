@@ -1,86 +1,132 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:c="using:PlatformTools.App.Controls" x:Class="PlatformTools.App.Views.SettingsView">
   <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Margin="36,20,36,28" Spacing="16" MaxWidth="900">
-      <StackPanel Spacing="7">
-        <TextBlock Text="设置" FontSize="28" FontWeight="Bold"/>
-        <TextBlock Text="语言、主题、cloudflared 更新和安全存储选项。" Classes="muted" FontSize="13"/>
-      </StackPanel>
+    <StackPanel Margin="32,18,32,26" Spacing="14" MaxWidth="940">
 
-      <Border Classes="surface" Padding="24">
-        <StackPanel Spacing="14">
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
-              <Path Width="20" Height="20" Stretch="Uniform" Data="M12,12A4,4 0 1,0 12,4A4,4 0 1,0 12,12M4,20C4,16.5 7.6,14 12,14C16.4,14 20,16.5 20,20" Stroke="#3087EF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
-            </Border>
-            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-              <TextBlock Text="Cloudflare 账户" FontSize="16" FontWeight="SemiBold"/>
-              <TextBlock x:Name="AccountDescription" Classes="muted" TextWrapping="Wrap" FontSize="12"/>
-            </StackPanel>
-            <Border Grid.Column="2" Background="{DynamicResource SoftBrush}" CornerRadius="16" Padding="12,6" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Ellipse x:Name="AccountDot" Width="8" Height="8" VerticalAlignment="Center"/>
-                <TextBlock x:Name="AccountStatusText" FontSize="12" FontWeight="SemiBold"/>
-              </StackPanel>
-            </Border>
-          </Grid>
-          <TextBlock x:Name="AccountIdText" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-          <WrapPanel Orientation="Horizontal">
-            <Button x:Name="LoginButton" Content="登录 Cloudflare" Click="Login_Click" Classes="primary" Padding="18,9" Margin="0,0,10,0"/>
-            <Button x:Name="RefreshAccountButton" Content="刷新状态" Click="RefreshAccount_Click" Classes="secondary" Padding="18,9" Margin="0,0,10,0"/>
-            <Button x:Name="CancelLoginButton" Content="取消授权" Click="CancelLogin_Click" Classes="quiet danger" IsVisible="False" Padding="18,9"/>
-          </WrapPanel>
-          <TextBlock x:Name="AccountErrorText" Foreground="#E88740" TextWrapping="Wrap" IsVisible="False"/>
-          <Expander x:Name="LoginLogPanel" Header="授权日志" IsVisible="False" HorizontalAlignment="Stretch">
-            <TextBox x:Name="LoginLogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Height="130" FontSize="12"/>
-          </Expander>
+      <!-- Compact Modern Header -->
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,2">
+        <StackPanel Spacing="4">
+          <TextBlock Text="设置" FontSize="24" FontWeight="Bold"/>
+          <TextBlock Text="语言、主题、cloudflared 更新和安全存储选项。" Classes="muted" FontSize="12.5"/>
         </StackPanel>
-      </Border>
+      </Grid>
 
-      <c:AppUpdateCard/>
+      <!-- Top 2-Column Hero Cards: Cloudflare Account & App Update -->
+      <Grid ColumnDefinitions="*,14,*">
+        <!-- Cloudflare Account Card -->
+        <Border Classes="surface" Padding="20">
+          <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,12,0">
+                <Path Width="19" Height="19" Stretch="Uniform" Data="M12,12A4,4 0 1,0 12,4A4,4 0 1,0 12,12M4,20C4,16.5 7.6,14 12,14C16.4,14 20,16.5 20,20" Stroke="#1677FF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="Cloudflare 账户" FontSize="15" FontWeight="Bold"/>
+                <TextBlock x:Name="AccountDescription" Classes="muted" TextWrapping="Wrap" FontSize="11.5"/>
+              </StackPanel>
+              <Border Grid.Column="2" Background="{DynamicResource SoftBrush}" CornerRadius="12" Padding="10,4" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse x:Name="AccountDot" Width="7" Height="7" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="AccountStatusText" FontSize="11.5" FontWeight="SemiBold"/>
+                </StackPanel>
+              </Border>
+            </Grid>
 
-      <Border Classes="surface" Padding="24">
-        <StackPanel Spacing="18">
-          <Grid ColumnDefinitions="*,220">
-            <StackPanel Spacing="3">
-              <TextBlock Text="界面语言" FontWeight="SemiBold"/>
-              <TextBlock Text="默认跟随系统语言" Classes="muted" FontSize="12"/>
+            <StackPanel Grid.Row="1" Spacing="8">
+              <TextBlock x:Name="AccountIdText" Classes="muted" FontSize="12" FontFamily="Consolas, Menlo, monospace" TextWrapping="Wrap"/>
+              <TextBlock x:Name="AccountErrorText" Foreground="#E88740" FontSize="12" TextWrapping="Wrap" IsVisible="False"/>
+              <Expander x:Name="LoginLogPanel" Header="授权日志" IsVisible="False" HorizontalAlignment="Stretch">
+                <TextBox x:Name="LoginLogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Height="110" FontSize="11.5" FontFamily="Consolas, Menlo, monospace"/>
+              </Expander>
             </StackPanel>
-            <ComboBox x:Name="LanguageBox" Grid.Column="1" SelectedIndex="0" SelectionChanged="Language_Changed">
+
+            <WrapPanel Grid.Row="2" Orientation="Horizontal">
+              <Button x:Name="LoginButton" Content="登录 Cloudflare" Click="Login_Click" Classes="primary" Margin="0,0,8,0"/>
+              <Button x:Name="RefreshAccountButton" Content="刷新状态" Click="RefreshAccount_Click" Classes="secondary" Margin="0,0,8,0"/>
+              <Button x:Name="CancelLoginButton" Content="取消授权" Click="CancelLogin_Click" Classes="quiet danger" IsVisible="False"/>
+            </WrapPanel>
+          </Grid>
+        </Border>
+
+        <!-- App Update Card -->
+        <c:AppUpdateCard Grid.Column="2"/>
+      </Grid>
+
+      <!-- Grouped Preferences Card -->
+      <Border Classes="surface" Padding="20,6">
+        <StackPanel>
+          <!-- Row 1: Language -->
+          <Grid ColumnDefinitions="Auto,*,200" Margin="0,14">
+            <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftBrush}" Margin="0,0,12,0" VerticalAlignment="Center">
+              <Path Width="17" Height="17" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z" Stroke="#1677FF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+              <TextBlock Text="界面语言" FontWeight="SemiBold" FontSize="13.5"/>
+              <TextBlock Text="默认跟随系统语言" Classes="muted" FontSize="11.5"/>
+            </StackPanel>
+            <ComboBox x:Name="LanguageBox" Grid.Column="2" SelectedIndex="0" SelectionChanged="Language_Changed" HorizontalAlignment="Stretch" VerticalAlignment="Center">
               <ComboBoxItem Content="跟随系统"/>
               <ComboBoxItem Content="简体中文"/>
               <ComboBoxItem Content="English"/>
             </ComboBox>
           </Grid>
-          <Separator/>
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="3">
-              <TextBlock Text="自动检查 cloudflared 更新" FontWeight="SemiBold"/>
-              <TextBlock Text="官方发布包，原站优先，失败自动切换镜像" Classes="muted" FontSize="12"/>
-            </StackPanel>
-            <ToggleSwitch x:Name="AutoUpdateSwitch" Grid.Column="1" IsChecked="True" Click="AutoUpdate_Click"/>
-          </Grid>
-          <Grid ColumnDefinitions="*,Auto">
-            <StackPanel Spacing="4">
-              <TextBlock Text="cloudflared 版本" FontWeight="SemiBold"/>
-              <TextBlock x:Name="VersionText" Text="正在读取…" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-            </StackPanel>
-            <Button x:Name="UpdateButton" Grid.Column="1" Classes="secondary" Content="检查更新" Click="Update_Click"/>
-          </Grid>
-          <Separator/>
-          <Grid x:Name="FileAssociationRow" ColumnDefinitions="*,Auto" IsVisible="False">
-            <StackPanel Spacing="3">
-              <TextBlock Text=".ptlink 文件关联" FontWeight="SemiBold"/>
-              <TextBlock x:Name="FileAssociationStatus" Text="为当前用户注册双击 .ptlink 直接打开（便携版适用）" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-            </StackPanel>
-            <Button Grid.Column="1" Classes="secondary" Content="注册双击关联" Click="RegisterPtlink_Click"/>
-          </Grid>
-          <Separator/>
-          <StackPanel Spacing="5">
-            <TextBlock Text="凭据安全" FontWeight="SemiBold"/>
-            <TextBlock Text="API Token 仅在当前操作的内存中使用，操作后立即清空；不会写入配置或分享文件。账户凭据、应用设置和连接记录保存在程序目录下的 config 文件夹。" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-          </StackPanel>
+
+          <!-- Row 2: Auto-update cloudflared -->
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,14">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftBrush}" Margin="0,0,12,0" VerticalAlignment="Center">
+                <Path Width="17" Height="17" Stretch="Uniform" Data="M12,3V15M12,15L7,10M12,15L17,10M4,19H20" Stroke="#2CA57B" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="自动检查 cloudflared 更新" FontWeight="SemiBold" FontSize="13.5"/>
+                <TextBlock Text="官方发布包，原站优先，失败自动切换镜像" Classes="muted" FontSize="11.5"/>
+              </StackPanel>
+              <ToggleSwitch x:Name="AutoUpdateSwitch" Grid.Column="2" IsChecked="True" OnContent="" OffContent="" Click="AutoUpdate_Click" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+
+          <!-- Row 3: cloudflared Version -->
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,14">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftBrush}" Margin="0,0,12,0" VerticalAlignment="Center">
+                <Path Width="17" Height="17" Stretch="Uniform" Data="M4,6L10,12L4,18M12,18H20" Stroke="#73839A" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="cloudflared 版本" FontWeight="SemiBold" FontSize="13.5"/>
+                <TextBlock x:Name="VersionText" Text="正在读取…" Classes="muted" FontSize="11.5" FontFamily="Consolas, Menlo, monospace" TextWrapping="Wrap"/>
+              </StackPanel>
+              <Button x:Name="UpdateButton" Grid.Column="2" Classes="secondary" Content="检查更新" Click="Update_Click" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+
+          <!-- Row 4: .ptlink File Association (Windows) -->
+          <Border x:Name="FileAssociationRow" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,14" IsVisible="False">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource SoftBrush}" Margin="0,0,12,0" VerticalAlignment="Center">
+                <Path Width="17" Height="17" Stretch="Uniform" Data="M10,13A5,5 0 0,0 17.54,13.54L20.54,10.54A5,5 0 0,0 13.46,3.46L11.75,5.17M14,11A5,5 0 0,0 6.46,10.46L3.46,13.46A5,5 0 0,0 10.54,20.54L12.25,18.83" Stroke="#1677FF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text=".ptlink 文件关联" FontWeight="SemiBold" FontSize="13.5"/>
+                <TextBlock x:Name="FileAssociationStatus" Text="为当前用户注册双击 .ptlink 直接打开（便携版适用）" Classes="muted" FontSize="11.5" TextWrapping="Wrap"/>
+              </StackPanel>
+              <Button Grid.Column="2" Classes="secondary" Content="注册双击关联" Click="RegisterPtlink_Click" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
         </StackPanel>
       </Border>
+
+      <!-- Security & Storage Callout -->
+      <Border Background="{DynamicResource SoftBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="16" Padding="18,14">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+          <Border Width="36" Height="36" CornerRadius="10" Background="#1A36B58B" VerticalAlignment="Center">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M12,2 L4,5 V11 C4,16.5 7.4,21.6 12,23 C16.6,21.6 20,16.5 20,11 V5 L12,2 Z" Fill="#2CA57B"/>
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="凭据安全" FontWeight="SemiBold" FontSize="13.5"/>
+            <TextBlock Text="API Token 仅在当前操作的内存中使用，操作后立即清空；不会写入配置或分享文件。账户凭据、应用设置和连接记录保存在程序目录下的 config 文件夹。" Classes="muted" FontSize="11.5" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PlatformTools.App.Models;
 using PlatformTools.App.Services;
@@ -16,6 +18,13 @@ public partial class FtpServiceControl : UserControl
     private bool _installed;
     public bool IsBusy { get; private set; }
     public event EventHandler? CloseRequested;
+
+    public void SetEmbeddedMode(bool embedded)
+    {
+        HeaderBar.IsVisible = !embedded;
+        FooterBar.IsVisible = !embedded;
+        BodyScroller.Padding = embedded ? new Avalonia.Thickness(0) : new Avalonia.Thickness(24, 18);
+    }
     public FtpServiceControl()
     {
         InitializeComponent();
@@ -50,7 +59,7 @@ public partial class FtpServiceControl : UserControl
         StopButton.IsEnabled = !IsBusy && _manager.Running;
         CloseButton.IsEnabled = !IsBusy; BusyProgress.IsVisible = IsBusy;
         StateText.Text = _manager.Running && _manager.Options is { } o
-            ? $"{(o.EnableFtps && _manager.UsingManagedEngine ? "FTPS" : "FTP")} · 127.0.0.1:{o.Port} · {o.PassiveStart}-{o.PassiveEnd} · " + (o.Writable ? LocalizationService.T("读写", "Read/write") : LocalizationService.T("只读", "Read-only"))
+            ? $"{(o.EnableFtps && _manager.UsingManagedEngine ? "FTPS" : "FTP")} · 127.0.0.1:{o.Port} · {(o.IsAnonymous ? LocalizationService.T("匿名", "Anonymous") : o.User)} · " + (o.Writable ? LocalizationService.T("读写", "Read/write") : LocalizationService.T("只读", "Read-only"))
             : _manager.Error.Length > 0 ? _manager.Error : LocalizationService.T("FTP 未运行", "FTP stopped");
     }
     public async Task RefreshAsync()
@@ -110,5 +119,34 @@ public partial class FtpServiceControl : UserControl
         catch (Exception ex) { MessageText.Text = ex.Message; }
         finally { IsBusy = false; Render(); }
     }
+    private async void ChooseRoot_Click(object? sender, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } owner) return;
+        try
+        {
+            var folders = await owner.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { Title = LocalizationService.T("选择 FTP 根目录", "Choose FTP root directory"), AllowMultiple = false });
+            if (folders.FirstOrDefault()?.TryGetLocalPath() is { } path)
+                RootBox.Text = path;
+        }
+        catch (Exception ex) { MessageText.Text = ex.Message; }
+    }
+
+    private async void ChooseCert_Click(object? sender, RoutedEventArgs e) => await PickFileAsync(FtpsCertBox, LocalizationService.T("选择 PEM 证书", "Choose PEM certificate"));
+    private async void ChooseKey_Click(object? sender, RoutedEventArgs e) => await PickFileAsync(FtpsKeyBox, LocalizationService.T("选择 PEM 私钥", "Choose PEM private key"));
+
+    private async Task PickFileAsync(TextBox target, string title)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } owner) return;
+        try
+        {
+            var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            { Title = title, AllowMultiple = false });
+            if (files.FirstOrDefault()?.TryGetLocalPath() is { } path)
+                target.Text = path;
+        }
+        catch (Exception ex) { MessageText.Text = ex.Message; }
+    }
+
     private void Close_Click(object? sender, RoutedEventArgs e) { if (!IsBusy) CloseRequested?.Invoke(this, EventArgs.Empty); }
 }

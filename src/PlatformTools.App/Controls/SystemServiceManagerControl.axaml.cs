@@ -15,20 +15,36 @@ public partial class SystemServiceManagerControl : UserControl
     private SystemServiceStatus? _status;
     private readonly Stopwatch _elapsed = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private bool _osBusy;
+    private bool _ftpInitialized;
     public string Protocol => _service.Protocol;
     public int OriginPort => _status?.Port ?? (Protocol == "rdp" ? 3389 : 22);
-    public bool IsBusy { get; private set; }
+    public bool IsBusy => _osBusy || FtpPanel.IsBusy;
     public event EventHandler<string?>? CloseRequested;
     public SystemServiceManagerControl()
     {
-        InitializeComponent(); UpdateDescription();
+        InitializeComponent();
+        FtpPanel.SetEmbeddedMode(true);
+        UpdateDescription();
         _timer.Tick += (_, _) => ElapsedText.Text = LocalizationService.T($"系统操作已等待 {_elapsed.Elapsed:mm\\:ss}；进度条表示处理中，不代表完成百分比。", $"Waiting for the OS: {_elapsed.Elapsed:mm\\:ss}. The indicator shows activity, not percentage completed.");
     }
 
-    private async void Service_Changed(object? sender, SelectionChangedEventArgs e)
+    private async void ServiceTab_Click(object? sender, RoutedEventArgs e)
     {
         if (DescriptionText is null || IsBusy) return;
-        _service = ServiceBox.SelectedIndex == 1 ? SystemRdpService.Current : SystemSshService.Current;
+        var isFtp = FtpTabBtn.IsChecked == true;
+        OsServicePanel.IsVisible = !isFtp;
+        FtpPanel.IsVisible = isFtp;
+        if (isFtp)
+        {
+            if (!_ftpInitialized)
+            {
+                _ftpInitialized = true;
+                await FtpPanel.RefreshAsync();
+            }
+            return;
+        }
+        _service = RdpTabBtn.IsChecked == true ? SystemRdpService.Current : SystemSshService.Current;
         _status = null; MessageText.Text = ""; LogBox.Text = ""; ElapsedText.Text = "";
         UpdateDescription();
         await RefreshAsync();
@@ -57,8 +73,8 @@ public partial class SystemServiceManagerControl : UserControl
 
     private void SetBusy(bool busy)
     {
-        IsBusy = busy;
-        RefreshButton.IsEnabled = CloseButton.IsEnabled = ServiceBox.IsEnabled = FtpButton.IsEnabled = !busy;
+        _osBusy = busy;
+        RefreshButton.IsEnabled = CloseButton.IsEnabled = SshTabBtn.IsEnabled = RdpTabBtn.IsEnabled = FtpTabBtn.IsEnabled = !busy;
         BusyProgress.IsVisible = busy;
         InstallButton.IsEnabled = !busy && _status is { } install && _service.CanInstall(install);
         StartButton.IsEnabled = !busy && _status is { } start && _service.CanStart(start);
@@ -106,20 +122,6 @@ public partial class SystemServiceManagerControl : UserControl
     }
 
     private async void Refresh_Click(object? sender, RoutedEventArgs e) => await RefreshAsync();
-    private async void Ftp_Click(object? sender, RoutedEventArgs e)
-    {
-        if (IsBusy || TopLevel.GetTopLevel(this) is not Window owner) return;
-        try
-        {
-            var content = new FtpServiceControl();
-            var dialog = ServiceDialogs.Create(owner, "FTP", content, 680, 720);
-            dialog.Closing += (_, args) => { if (content.IsBusy) args.Cancel = true; };
-            content.CloseRequested += (_, _) => dialog.Close();
-            dialog.Opened += async (_, _) => await content.RefreshAsync();
-            await dialog.ShowDialog(owner);
-        }
-        catch (Exception ex) { MessageText.Text = ex.Message; }
-    }
     private async void Install_Click(object? sender, RoutedEventArgs e) => await RunAsync(SystemServiceAction.Install);
     private async void Start_Click(object? sender, RoutedEventArgs e) => await RunAsync(SystemServiceAction.Start);
     private async void Stop_Click(object? sender, RoutedEventArgs e) => await RunAsync(SystemServiceAction.Stop);
