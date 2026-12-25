@@ -483,4 +483,84 @@ public sealed class RemoteControlPlatformTests
         Assert.True(MacOsInputInjector.MapWin32VkToMacKeyCode(0x0D, out var macEnter));
         Assert.Equal((ushort)36, macEnter);
     }
+
+    [Fact]
+    public void HardwareCaptureProbe_UnattendedPolicy_AudioDownmix_And_PtlinkExpiry_Work()
+    {
+        var cap = HardwareCaptureProbe.ProbeCurrentPlatform();
+        Assert.False(string.IsNullOrWhiteSpace(cap.Detail));
+
+        var policy = new UnattendedAccessPolicy { Enabled = false };
+        policy.SetPasscode("my-secret-pass");
+        Assert.False(policy.ShouldAutoAccept("dev1", "my-secret-pass")); // Disabled
+
+        policy.Enabled = true;
+        Assert.True(policy.ShouldAutoAccept("dev1", "my-secret-pass"));
+        Assert.False(policy.ShouldAutoAccept("dev1", "wrong-pass"));
+        policy.TrustedDeviceIds.Add("trusted-dev");
+        Assert.True(policy.ShouldAutoAccept("trusted-dev", null));
+
+        var pcm = RemoteAudioBridge.DownmixStereoFloatToPcm16Mono([1.0f, 1.0f, -1.0f, -1.0f, 0.0f, 0.0f]);
+        Assert.Equal(6, pcm.Length);
+
+        var validProfile = PlatformTools.App.Models.ShareProfile.CreateRemote("PC", "wss://a.example.com/ws", "ABCD1234") with
+        {
+            ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1)
+        };
+        var validBin = validProfile.ToBinaryPtlink("pwd123");
+        var parsedValid = PlatformTools.App.Models.ShareProfile.ParseBytes(validBin, "pwd123");
+        Assert.Equal("PC", parsedValid.Name);
+
+        var expiredProfile = validProfile with { ExpiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(-5) };
+        var expiredBin = expiredProfile.ToBinaryPtlink("pwd123");
+        Assert.Throws<FormatException>(() => PlatformTools.App.Models.ShareProfile.ParseBytes(expiredBin, "pwd123"));
+    }
+
+    [Fact]
+    public async Task RemoteControlClient_E2eeAudioFrame_And_UnattendedPasscodeForwarding_Work()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var server = new RemoteSignalingServer();
+            await server.StartAsync(System.Net.IPAddress.Loopback, 0);
+            var wsUrl = server.WebSocketUri.ToString();
+
+            await using var host = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "a")));
+            await using var ctrl = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "b")));
+
+            var codeTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var incomingTcs = new TaskCompletionSource<IncomingPairingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var audioTcs = new TaskCompletionSource<RemoteAudioFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hostE2ee = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ctrlE2ee = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            host.PairingCodeCreated += (_, c) => codeTcs.TrySetResult(c);
+            host.IncomingPairingRequested += (_, req) => incomingTcs.TrySetResult(req);
+            host.E2eeReady += (_, _) => hostE2ee.TrySetResult(true);
+            ctrl.E2eeReady += (_, _) => ctrlE2ee.TrySetResult(true);
+            ctrl.AudioFrameReceived += (_, f) => audioTcs.TrySetResult(f);
+
+            await host.CreatePairingCodeAsync(wsUrl);
+            var code = await codeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await ctrl.RequestPairingAsync(wsUrl, code, new RemoteSessionPermissions(), unattendedPasscode: "unattended-42");
+
+            var req = await incomingTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal("unattended-42", req.UnattendedPasscode);
+
+            await host.AcceptPairingAsync(req.SessionId, req.SessionFingerprint, new RemoteSessionPermissions());
+            Assert.True(await hostE2ee.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.True(await ctrlE2ee.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            var samplePcm = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 };
+            await host.SendAudioFrameAsync(samplePcm, 24000, 1);
+            var received = await audioTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(samplePcm, received.Pcm16Data);
+            Assert.Equal(24000, received.SampleRate);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }

@@ -229,7 +229,8 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
                     TargetDeviceId = sender.DeviceId,
                     PeerPublicKey = sender.PublicKey,
                     SessionFingerprint = fingerprint,
-                    ResumeToken = session.ResumeToken
+                    ResumeToken = session.ResumeToken,
+                    UnattendedPasscode = msg.UnattendedPasscode
                 }, ct);
                 await SendAsync(sender, new SignalingMessage
                 {
@@ -309,6 +310,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             case "file_offer":
             case "file_chunk":
             case "file_complete":
+            case "audio_frame":
             {
                 if (string.IsNullOrWhiteSpace(msg.SessionId) || !_sessions.TryGetValue(msg.SessionId, out var session))
                 {

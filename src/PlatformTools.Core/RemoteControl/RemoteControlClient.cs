@@ -13,7 +13,7 @@ namespace PlatformTools.Core.RemoteControl;
 
 public enum RemoteSessionRole { None, WaitingHost, Hosting, Controlling }
 
-public sealed record IncomingPairingRequest(string SessionId, string TargetDeviceId, string SessionFingerprint);
+public sealed record IncomingPairingRequest(string SessionId, string TargetDeviceId, string SessionFingerprint, string? UnattendedPasscode = null);
 public sealed record EncodedRemoteFrame(int Width, int Height, string Encoding, byte[] Payload);
 
 /// <summary>
@@ -73,6 +73,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
     public event EventHandler? E2eeReady;
     public event EventHandler<string>? SessionResumed;
     public event EventHandler<(string FileName, string SavedPath)>? FileReceived;
+    public event EventHandler<RemoteAudioFrame>? AudioFrameReceived;
 
     private sealed class IncomingFileTransfer(string fileName, string tempPath, FileStream stream, long expectedSize, int totalChunks) : IDisposable
     {
@@ -127,11 +128,16 @@ public sealed class RemoteControlClient : IAsyncDisposable
         await SendAsync(new SignalingMessage { Type = "create_pairing" }, ct);
     }
 
-    public async Task RequestPairingAsync(string signalingUrl, string pairingCode, RemoteSessionPermissions permissions, CancellationToken ct = default)
+    public async Task RequestPairingAsync(string signalingUrl, string pairingCode, RemoteSessionPermissions permissions, string? unattendedPasscode = null, CancellationToken ct = default)
     {
         _pendingPermissions = permissions;
         await ConnectSignalingAsync(signalingUrl, ct);
-        await SendAsync(new SignalingMessage { Type = "pair_request", PairingCode = pairingCode.Trim() }, ct);
+        await SendAsync(new SignalingMessage
+        {
+            Type = "pair_request",
+            PairingCode = pairingCode.Trim(),
+            UnattendedPasscode = string.IsNullOrWhiteSpace(unattendedPasscode) ? null : unattendedPasscode.Trim()
+        }, ct);
     }
 
     public async Task AcceptPairingAsync(string sessionId, string fingerprint, RemoteSessionPermissions permissions, CancellationToken ct = default)
@@ -282,6 +288,30 @@ public sealed class RemoteControlClient : IAsyncDisposable
             Type = "file_complete",
             SessionId = session.SessionId,
             FileTransferId = transferId
+        }, ct);
+    }
+
+    public async Task SendAudioFrameAsync(byte[] pcm16Data, int sampleRate = 24000, int channels = 1, CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false } session || pcm16Data.Length == 0 || pcm16Data.Length > 32768)
+            return;
+        string payload;
+        if (_cipher is { IsReady: true } cipher)
+        {
+            var encrypted = cipher.Encrypt(pcm16Data, Encoding.UTF8.GetBytes("audio:" + session.SessionId));
+            payload = "e2ee:" + Convert.ToBase64String(encrypted);
+        }
+        else
+        {
+            payload = Convert.ToBase64String(pcm16Data);
+        }
+        await SendAsync(new SignalingMessage
+        {
+            Type = "audio_frame",
+            SessionId = session.SessionId,
+            AudioPayloadBase64 = payload,
+            AudioSampleRate = sampleRate,
+            AudioChannels = channels
         }, ct);
     }
 
@@ -660,7 +690,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 {
                     _peerIdentityPublicKey = msg.PeerPublicKey;
                     _resumeToken = msg.ResumeToken;
-                    IncomingPairingRequested?.Invoke(this, new IncomingPairingRequest(msg.SessionId, msg.TargetDeviceId, msg.SessionFingerprint));
+                    IncomingPairingRequested?.Invoke(this, new IncomingPairingRequest(msg.SessionId, msg.TargetDeviceId, msg.SessionFingerprint, msg.UnattendedPasscode));
                 }
                 break;
             case "pair_result":
@@ -706,6 +736,9 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 break;
             case "file_complete":
                 HandleFileComplete(msg);
+                break;
+            case "audio_frame":
+                HandleAudioFrame(msg);
                 break;
             case "e2ee_key":
                 if (Session is null || string.IsNullOrWhiteSpace(msg.EphemeralPublicKey) || string.IsNullOrWhiteSpace(msg.EphemeralSignature)) break;
@@ -885,6 +918,26 @@ public sealed class RemoteControlClient : IAsyncDisposable
             FileReceived?.Invoke(this, (safeName, target));
         }
         catch { transfer.Dispose(); }
+    }
+
+    private void HandleAudioFrame(SignalingMessage msg)
+    {
+        if (Session is null || string.IsNullOrEmpty(msg.AudioPayloadBase64)) return;
+        try
+        {
+            byte[] pcm;
+            if (msg.AudioPayloadBase64.StartsWith("e2ee:", StringComparison.Ordinal))
+            {
+                if (_cipher is not { IsReady: true } cipher) return;
+                pcm = cipher.Decrypt(Convert.FromBase64String(msg.AudioPayloadBase64[5..]), Encoding.UTF8.GetBytes("audio:" + Session.SessionId));
+            }
+            else
+            {
+                pcm = Convert.FromBase64String(msg.AudioPayloadBase64);
+            }
+            AudioFrameReceived?.Invoke(this, new RemoteAudioFrame(pcm, msg.AudioSampleRate > 0 ? msg.AudioSampleRate : 24000, msg.AudioChannels > 0 ? msg.AudioChannels : 1));
+        }
+        catch { }
     }
 
     private static byte[] BuildFrameAad(string sessionId, uint seq)

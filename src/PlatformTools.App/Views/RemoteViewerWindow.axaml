@@ -57,9 +57,11 @@
           <TextBlock Text="按 F11 可随时切换全屏 · 全屏时可折叠顶部工具栏" Foreground="#8B949E" FontSize="12" HorizontalAlignment="Center"/>
         </StackPanel>
       </Border>
-      <Image x:Name="FrameImage" Stretch="Uniform" IsVisible="False"
-             PointerMoved="Frame_PointerMoved" PointerPressed="Frame_PointerPressed" PointerReleased="Frame_PointerReleased"
-             PointerWheelChanged="Frame_PointerWheelChanged"/>
+      <ScrollViewer x:Name="CanvasScroller" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+        <Image x:Name="FrameImage" Stretch="Uniform" IsVisible="False"
+               PointerMoved="Frame_PointerMoved" PointerPressed="Frame_PointerPressed" PointerReleased="Frame_PointerReleased"
+               PointerWheelChanged="Frame_PointerWheelChanged"/>
+      </ScrollViewer>
     </Grid>
 
     <!-- Floating Top HUD Bar (Expanded) -->
@@ -91,6 +93,8 @@
           <Button Classes="hud-pill" Padding="9,5" Content="任务管理器" Click="ShortcutTaskMgr_Click"/>
         </StackPanel>
 
+        <Button x:Name="ScaleModeButton" Classes="hud-pill" Content="自适应" Click="ScaleMode_Click"/>
+        <Button Classes="hud-pill" Content="截屏" Click="Screenshot_Click"/>
         <Button Classes="hud-pill" Content="传文件" Click="SendFile_Click"/>
         <Button x:Name="FullscreenButton" Classes="hud-pill" Content="全屏 (F11)" Click="Fullscreen_Click"/>
         <Button Classes="hud-pill" Content="收起" Click="CollapseHud_Click"/>

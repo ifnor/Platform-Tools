@@ -21,6 +21,8 @@ public partial class RemoteControlView : UserControl
     private readonly IDesktopCapture _capture = DesktopPlatformFactory.CreateCapture();
     private readonly IInputInjector _inputBridge = DesktopPlatformFactory.CreateInputInjector();
     private readonly FrameChangeDetector _changeDetector = new();
+    private readonly DirtyRegionDetector _dirtyDetector = new();
+    private readonly UnattendedAccessPolicy _unattendedPolicy = new();
 
     private RemoteViewerWindow? _viewerWindow;
     private CancellationTokenSource? _captureCts;
@@ -39,6 +41,13 @@ public partial class RemoteControlView : UserControl
         BitrateSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) BitrateValueText.Text = $"{(int)BitrateSlider.Value} kbps"; };
         FpsSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) FpsValueText.Text = $"{(int)FpsSlider.Value} FPS"; };
         AllowClipboardBox.IsCheckedChanged += (_, _) => UpdateSessionUi();
+        LoadUnattendedSettings();
+        UnattendedSwitch.IsCheckedChanged += (_, _) =>
+        {
+            _unattendedPolicy.Enabled = UnattendedSwitch.IsChecked == true;
+            AppSettingsService.Current.Settings.UnattendedAccessEnabled = _unattendedPolicy.Enabled;
+            AppSettingsService.Current.Save();
+        };
         ModeBox.SelectionChanged += (_, _) =>
         {
             var mode = CurrentMode();
@@ -57,8 +66,14 @@ public partial class RemoteControlView : UserControl
             UpdateSessionUi();
             SessionStatusText.Text = $"本机配对码已生成（设备 ID: {_client.DeviceId}），可复制分享码或导出 .ptlink 发给控制端。";
         });
-        _client.IncomingPairingRequested += (_, req) => Dispatcher.UIThread.Post(() =>
+        _client.IncomingPairingRequested += (_, req) => Dispatcher.UIThread.Post(async () =>
         {
+            if (_unattendedPolicy.ShouldAutoAccept(req.TargetDeviceId, req.UnattendedPasscode))
+            {
+                SessionStatusText.Text = $"无人值守模式已自动授权对端 {req.TargetDeviceId}（指纹 {req.SessionFingerprint}）。";
+                await _client.AcceptPairingAsync(req.SessionId, req.SessionFingerprint, BuildPermissions());
+                return;
+            }
             _pendingIncoming = req;
             IncomingPairText.Text = $"收到控制请求 · 对端: {req.TargetDeviceId} · 指纹: {req.SessionFingerprint}";
             IncomingPairPanel.IsVisible = true;
@@ -279,7 +294,8 @@ public partial class RemoteControlView : UserControl
                 catch { }
             }
             if (string.IsNullOrWhiteSpace(raw)) { SessionStatusText.Text = "请输入对端配对码或分享码 / Enter pairing or share code."; return; }
-            await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, BuildPermissions());
+            var passcode = string.IsNullOrWhiteSpace(UnattendedPasscodeBox.Text) ? null : UnattendedPasscodeBox.Text.Trim();
+            await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, BuildPermissions(), passcode);
         }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
@@ -309,7 +325,7 @@ public partial class RemoteControlView : UserControl
             var url = (SignalingUrlBox.Text ?? "").Trim();
             if (string.IsNullOrWhiteSpace(code) || string.IsNullOrWhiteSpace(url)) return;
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            var (confirmed, password) = await ServiceDialogs.RequestPtlinkPasswordAsync(owner, creating: true);
+            var (confirmed, password, ttl) = await ServiceDialogs.RequestPtlinkExportAsync(owner);
             if (!confirmed) return;
             var file = await owner.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
@@ -319,7 +335,10 @@ public partial class RemoteControlView : UserControl
                 FileTypeChoices = [new FilePickerFileType("Platform Tools") { Patterns = ["*.ptlink"] }]
             });
             if (file is null) return;
-            var profile = ShareProfile.CreateRemote(Environment.MachineName, url, code);
+            var profile = ShareProfile.CreateRemote(Environment.MachineName, url, code) with
+            {
+                ExpiresAtUtc = ttl is { } span ? DateTimeOffset.UtcNow.Add(span) : null
+            };
             await using var stream = await file.OpenWriteAsync();
             stream.SetLength(0);
             await stream.WriteAsync(profile.ToBinaryPtlink(password));
@@ -349,6 +368,30 @@ public partial class RemoteControlView : UserControl
     {
         await _client.StopSessionAsync("stopped");
         SessionStatusText.Text = "会话已即时停止并撤销授权。";
+    }
+
+    private void LoadUnattendedSettings()
+    {
+        var s = AppSettingsService.Current.Settings;
+        _unattendedPolicy.Enabled = s.UnattendedAccessEnabled;
+        _unattendedPolicy.PasscodeSalt = s.UnattendedPasscodeSalt;
+        _unattendedPolicy.PasscodeHash = s.UnattendedPasscodeHash;
+        foreach (var id in s.TrustedRemoteDeviceIds) _unattendedPolicy.TrustedDeviceIds.Add(id);
+        UnattendedSwitch.IsChecked = s.UnattendedAccessEnabled;
+    }
+
+    private void SaveUnattended_Click(object? sender, RoutedEventArgs e)
+    {
+        var raw = (UnattendedPasscodeBox.Text ?? "").Trim();
+        _unattendedPolicy.SetPasscode(raw);
+        var s = AppSettingsService.Current.Settings;
+        s.UnattendedPasscodeSalt = _unattendedPolicy.PasscodeSalt;
+        s.UnattendedPasscodeHash = _unattendedPolicy.PasscodeHash;
+        AppSettingsService.Current.Save();
+        UnattendedPasscodeBox.Text = "";
+        SessionStatusText.Text = string.IsNullOrEmpty(raw)
+            ? "已清除无人值守固定访问密码。"
+            : "无人值守访问密码已加盐哈希保存。";
     }
 
     private async void SyncClipboard_Click(object? sender, RoutedEventArgs e)
@@ -417,7 +460,9 @@ public partial class RemoteControlView : UserControl
                     var frame = _capture.CaptureMonitor(_selectedMonitorIndex);
                     if (_changeDetector.ShouldSend(frame.BgraPixels, TimeSpan.FromSeconds(3)) && session.TryAcceptFrame(frame))
                     {
-                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset);
+                        var dirtyTiles = _dirtyDetector.CountDirtyTiles(frame.BgraPixels, frame.Width, frame.Height);
+                        var tileBoost = dirtyTiles is > 0 and <= 8 ? 5 : 0; // Crisp text when only a small region changed
+                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset + tileBoost);
                         await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
                     }
                     var delayMs = Math.Max(30, 1000 / Math.Max(1, session.Permissions.TargetFps));

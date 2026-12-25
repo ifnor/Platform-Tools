@@ -153,4 +153,8 @@ public sealed record SignalingMessage
     public int ChunkIndex { get; init; }
     public int TotalChunks { get; init; }
     public string? FileChunkBase64 { get; init; }
+    public string? UnattendedPasscode { get; init; }
+    public string? AudioPayloadBase64 { get; init; }
+    public int AudioSampleRate { get; init; }
+    public int AudioChannels { get; init; }
 }

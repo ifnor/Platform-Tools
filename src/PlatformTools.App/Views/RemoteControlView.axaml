@@ -191,13 +191,21 @@
           </Grid>
 
           <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
-            <Grid ColumnDefinitions="*,Auto">
-              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <ToggleSwitch x:Name="AllowClipboardBox" IsChecked="False" OnContent="剪贴板同步已开启" OffContent="剪贴板同步已关闭"/>
-                <TextBlock Text="仅在双方开启时经 E2EE 加密同步文本" Classes="muted" FontSize="11.5" VerticalAlignment="Center"/>
-              </StackPanel>
-              <Button x:Name="SyncClipboardButton" Grid.Column="1" Classes="secondary" Content="发送剪贴板" Click="SyncClipboard_Click" IsEnabled="False"/>
-            </Grid>
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <ToggleSwitch x:Name="AllowClipboardBox" IsChecked="False" OnContent="剪贴板同步已开启" OffContent="剪贴板同步已关闭"/>
+                  <TextBlock Text="仅在双方开启时经 E2EE 加密同步文本" Classes="muted" FontSize="11.5" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Button x:Name="SyncClipboardButton" Grid.Column="1" Classes="secondary" Content="发送剪贴板" Click="SyncClipboard_Click" IsEnabled="False"/>
+              </Grid>
+
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <ToggleSwitch x:Name="UnattendedSwitch" IsChecked="False" OnContent="无人值守已开启" OffContent="无人值守已关闭" VerticalAlignment="Center"/>
+                <TextBox x:Name="UnattendedPasscodeBox" Grid.Column="1" PasswordChar="●" PlaceholderText="固定访问密码（仅保存加盐哈希；控制端输入同样密码可免确认直连）"/>
+                <Button x:Name="SaveUnattendedButton" Grid.Column="2" Classes="secondary" Content="保存密码" Click="SaveUnattended_Click"/>
+              </Grid>
+            </StackPanel>
           </Border>
         </StackPanel>
       </Border>

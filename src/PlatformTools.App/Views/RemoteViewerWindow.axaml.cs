@@ -23,9 +23,20 @@ public partial class RemoteViewerWindow : Window
     private bool _allowControl;
     private bool _hostAllowsControl = true;
     private bool _updatingMonitors;
+    private bool _nativeScale;
     private WindowState _restoreState = WindowState.Normal;
     private WriteableBitmap? _reusableBgra;
     private Bitmap? _currentDecodedBitmap;
+    private EncodedRemoteFrame? _lastFrame;
+    private DateTimeOffset _statsWindowStart = DateTimeOffset.UtcNow;
+    private int _framesInWindow;
+    private long _bytesInWindow;
+    private int _currentFps;
+    private int _currentKbps;
+    private ConnectionPathMode _lastPathMode = ConnectionPathMode.Relayed;
+    private int _lastRttMs;
+    private bool _lastE2eeReady;
+    private string? _lastPathLabel;
 
     public RemoteViewerWindow()
     {
@@ -60,11 +71,22 @@ public partial class RemoteViewerWindow : Window
 
     public void UpdateTelemetry(ConnectionPathMode pathMode, int rttMs, bool e2eeReady, string? pathLabelOverride = null)
     {
-        var pathLabel = !string.IsNullOrWhiteSpace(pathLabelOverride)
-            ? pathLabelOverride
-            : (pathMode == ConnectionPathMode.Direct ? "直连" : "中继");
-        var lockPrefix = e2eeReady ? "E2EE · " : "";
-        TelemetryBadgeText.Text = rttMs > 0 ? $"{lockPrefix}{pathLabel} · {rttMs} ms" : $"{lockPrefix}{pathLabel}";
+        _lastPathMode = pathMode;
+        _lastRttMs = rttMs;
+        _lastE2eeReady = e2eeReady;
+        _lastPathLabel = pathLabelOverride;
+        RefreshTelemetryBadge();
+    }
+
+    private void RefreshTelemetryBadge()
+    {
+        var pathLabel = !string.IsNullOrWhiteSpace(_lastPathLabel)
+            ? _lastPathLabel
+            : (_lastPathMode == ConnectionPathMode.Direct ? "直连" : "中继");
+        var lockPrefix = _lastE2eeReady ? "E2EE · " : "";
+        var rttPart = _lastRttMs > 0 ? $" · {_lastRttMs} ms" : "";
+        var ratePart = _currentFps > 0 ? $" · {_currentFps} FPS · {(_currentKbps >= 1000 ? $"{_currentKbps / 1000.0:F1} Mbps" : $"{_currentKbps} kbps")}" : "";
+        TelemetryBadgeText.Text = $"{lockPrefix}{pathLabel}{rttPart}{ratePart}";
     }
 
     public void UpdateMonitorCount(int count)
@@ -93,6 +115,7 @@ public partial class RemoteViewerWindow : Window
 
     public void RenderEncodedFrame(EncodedRemoteFrame encoded)
     {
+        _lastFrame = encoded;
         if (string.Equals(encoded.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
         {
             using var ms = new MemoryStream(encoded.Payload, writable: false);
@@ -111,6 +134,19 @@ public partial class RemoteViewerWindow : Window
         FrameImage.IsVisible = true;
         PlaceholderPanel.IsVisible = false;
         HeaderStatusText.Text = $"实时画面 · {encoded.Width}×{encoded.Height}";
+
+        _framesInWindow++;
+        _bytesInWindow += encoded.Payload.Length;
+        var elapsed = (DateTimeOffset.UtcNow - _statsWindowStart).TotalSeconds;
+        if (elapsed >= 1.0)
+        {
+            _currentFps = (int)Math.Round(_framesInWindow / elapsed);
+            _currentKbps = (int)Math.Round(_bytesInWindow * 8.0 / 1000.0 / elapsed);
+            _framesInWindow = 0;
+            _bytesInWindow = 0;
+            _statsWindowStart = DateTimeOffset.UtcNow;
+            RefreshTelemetryBadge();
+        }
     }
 
     private void RenderBgraPixels(int width, int height, byte[] bgra)
@@ -152,6 +188,51 @@ public partial class RemoteViewerWindow : Window
     private void ShortcutWinD_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x5B, 0x44);
     private void ShortcutAltTab_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x12, 0x09);
     private void ShortcutTaskMgr_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x11, 0x10, 0x1B);
+
+    private void ScaleMode_Click(object? sender, RoutedEventArgs e)
+    {
+        _nativeScale = !_nativeScale;
+        FrameImage.Stretch = _nativeScale ? Avalonia.Media.Stretch.None : Avalonia.Media.Stretch.Uniform;
+        var vis = _nativeScale ? Avalonia.Controls.Primitives.ScrollBarVisibility.Auto : Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        CanvasScroller.HorizontalScrollBarVisibility = vis;
+        CanvasScroller.VerticalScrollBarVisibility = vis;
+        ScaleModeButton.Content = _nativeScale ? "1:1 原始" : "自适应";
+    }
+
+    private async void Screenshot_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_lastFrame is not { } frame) return;
+        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "保存远程桌面截图",
+            SuggestedFileName = $"remote-screenshot-{DateTime.Now:yyyyMMdd-HHmmss}.png",
+            DefaultExtension = "png",
+            FileTypeChoices = [new FilePickerFileType("PNG Image") { Patterns = ["*.png"] }]
+        });
+        if (file is null) return;
+        await using var stream = await file.OpenWriteAsync();
+        stream.SetLength(0);
+        if (string.Equals(frame.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            using var img = SkiaSharp.SKImage.FromEncodedData(frame.Payload);
+            using var png = img?.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            if (png is not null) png.SaveTo(stream);
+        }
+        else
+        {
+            var bgra = FrameCodec.DecompressBgra(frame.Payload, frame.Width * frame.Height * 4);
+            var info = new SkiaSharp.SKImageInfo(frame.Width, frame.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul);
+            var handle = GCHandle.Alloc(bgra, GCHandleType.Pinned);
+            try
+            {
+                using var img = SkiaSharp.SKImage.FromPixels(info, handle.AddrOfPinnedObject(), frame.Width * 4);
+                using var png = img?.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                if (png is not null) png.SaveTo(stream);
+            }
+            finally { handle.Free(); }
+        }
+        HeaderStatusText.Text = "截图已保存";
+    }
 
     private async void SendFile_Click(object? sender, RoutedEventArgs e)
     {
