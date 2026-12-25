@@ -4,6 +4,8 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
+using Android.Views;
+using AndroidX.Core.View;
 using Avalonia;
 using Avalonia.Android;
 using Avalonia.Threading;
@@ -31,13 +33,60 @@ namespace PlatformTools.Android;
 public sealed class MainActivity : AvaloniaMainActivity
 {
     public static event EventHandler<byte[]>? PtlinkBytesReceived;
+    private static MainActivity? _current;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
+        _current = this;
         if (FilesDir?.AbsolutePath is { Length: > 0 } filesDir)
             System.Environment.SetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME", filesDir);
         base.OnCreate(savedInstanceState);
         TryDispatchIntent(Intent);
+    }
+
+    public static void SetImmersiveFullscreen(bool enabled)
+    {
+        var act = _current;
+        if (act?.Window is not { } win) return;
+        act.RunOnUiThread(() =>
+        {
+            try
+            {
+                WindowCompat.SetDecorFitsSystemWindows(win, !enabled);
+                if (OperatingSystem.IsAndroidVersionAtLeast(28) && win.Attributes is { } attrs)
+                {
+                    attrs.LayoutInDisplayCutoutMode = enabled
+                        ? LayoutInDisplayCutoutMode.ShortEdges
+                        : LayoutInDisplayCutoutMode.Default;
+                    win.Attributes = attrs;
+                }
+                var controller = WindowCompat.GetInsetsController(win, win.DecorView);
+                if (controller is not null)
+                {
+                    controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
+                    var types = WindowInsetsCompat.Type.StatusBars() | WindowInsetsCompat.Type.NavigationBars();
+                    if (enabled) controller.Hide(types);
+                    else controller.Show(types);
+                }
+            }
+            catch { }
+        });
+    }
+
+    public static void SetLandscape(bool landscape)
+    {
+        var act = _current;
+        if (act is null) return;
+        act.RunOnUiThread(() =>
+        {
+            try
+            {
+                act.RequestedOrientation = landscape
+                    ? ScreenOrientation.SensorLandscape
+                    : ScreenOrientation.Unspecified;
+            }
+            catch { }
+        });
     }
 
     protected override void OnNewIntent(Intent? intent)

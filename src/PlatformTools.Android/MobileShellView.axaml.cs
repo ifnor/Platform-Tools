@@ -31,6 +31,8 @@ public partial class MobileShellView : UserControl
     private bool _allowControl = true;
     private bool _hostAllowsControl = true;
     private bool _trackpadMode;
+    private bool _isLandscape;
+    private bool _isImmersive = true;
     private bool _pointerDown;
     private Point _lastPointerPos;
     private double _cursorX = 0.5;
@@ -50,6 +52,9 @@ public partial class MobileShellView : UserControl
             StopRemoteButton.IsEnabled = true;
             ConnectRemoteButton.IsEnabled = false;
             RemoteViewerOverlay.IsVisible = true;
+            _isImmersive = true;
+            ImmersiveBtn.Classes.Set("active", true);
+            MainActivity.SetImmersiveFullscreen(true);
             SetControlMode(s.Mode == RemoteControlMode.AllowControl);
             ViewerTelemetryText.Text = $"E2EE · {_client.ActivePathDetail}";
         });
@@ -70,6 +75,11 @@ public partial class MobileShellView : UserControl
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             RemoteViewerOverlay.IsVisible = false;
+            _isLandscape = false;
+            _isImmersive = false;
+            OrientationBtn.Content = "横屏";
+            MainActivity.SetImmersiveFullscreen(false);
+            MainActivity.SetLandscape(false);
             StopRemoteButton.IsEnabled = false;
             ConnectRemoteButton.IsEnabled = true;
             DisposeBitmaps();
@@ -283,6 +293,23 @@ public partial class MobileShellView : UserControl
     private async void KeyWinD_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x5B, 0x44);
     private async void KeyAltTab_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x12, 0x09);
     private async void KeyTaskMgr_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x11, 0x10, 0x1B);
+
+    private void ToggleLandscape_Click(object? s, RoutedEventArgs e)
+    {
+        _isLandscape = !_isLandscape;
+        OrientationBtn.Content = _isLandscape ? "竖屏" : "横屏";
+        OrientationBtn.Classes.Set("active", _isLandscape);
+        MainActivity.SetLandscape(_isLandscape);
+        if (_isLandscape && _isImmersive)
+            MainActivity.SetImmersiveFullscreen(true);
+    }
+
+    private void ToggleImmersive_Click(object? s, RoutedEventArgs e)
+    {
+        _isImmersive = !_isImmersive;
+        ImmersiveBtn.Classes.Set("active", _isImmersive);
+        MainActivity.SetImmersiveFullscreen(_isImmersive);
+    }
 
     private void CollapseViewerHud_Click(object? s, RoutedEventArgs e)
     {

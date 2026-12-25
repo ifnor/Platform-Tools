@@ -217,15 +217,17 @@
              PointerPressed="Canvas_PointerPressed" PointerMoved="Canvas_PointerMoved" PointerReleased="Canvas_PointerReleased"/>
 
       <!-- Floating Top HUD Capsule (Expanded) -->
-      <StackPanel x:Name="ViewerTopHud" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="14,38,14,0" Spacing="8">
-        <Border Background="#E0111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="22" Padding="12,7"
+      <StackPanel x:Name="ViewerTopHud" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12,10,12,0" Spacing="8">
+        <Border Background="#E0111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="22" Padding="10,6"
                 BoxShadow="0 8 24 0 #66000000">
-          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
             <Ellipse Width="8" Height="8" Fill="#36B58B" VerticalAlignment="Center"/>
-            <TextBlock x:Name="ViewerTelemetryText" Text="已连接 · 等待画面" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"
-                       VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="ViewerTelemetryText" Text="已连接 · 等待画面" Foreground="#F1F5F9" FontSize="11.5" FontWeight="SemiBold"
+                       VerticalAlignment="Center" MaxWidth="150" TextTrimming="CharacterEllipsis"/>
+            <Button x:Name="OrientationBtn" Classes="keypill" Padding="9,5" Content="横屏" Click="ToggleLandscape_Click"/>
+            <Button x:Name="ImmersiveBtn" Classes="keypill active" Padding="9,5" Content="全屏" Click="ToggleImmersive_Click"/>
             <Button Classes="keypill" Padding="9,5" Content="收起" Click="CollapseViewerHud_Click"/>
-            <Button Classes="keypill" Background="#3B1A1E" BorderBrush="#5C2327" Foreground="#F87171" Padding="10,5" Content="断开" Click="StopRemote_Click"/>
+            <Button Classes="keypill" Background="#3B1A1E" BorderBrush="#5C2327" Foreground="#F87171" Padding="9,5" Content="断开" Click="StopRemote_Click"/>
           </StackPanel>
         </Border>
 
@@ -236,8 +238,8 @@
       </StackPanel>
 
       <!-- Collapsed Floating Handle Pill -->
-      <Button x:Name="ViewerCollapsedPill" IsVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,36,0,0"
-              Classes="keypill" Background="#B8111827" Padding="14,5" Content="▼ 展开控制栏" Click="ExpandViewerHud_Click"/>
+      <Button x:Name="ViewerCollapsedPill" IsVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,6,0,0"
+              Classes="keypill" Background="#B8111827" Padding="14,4" Content="▼ 展开控制栏" Click="ExpandViewerHud_Click"/>
 
       <!-- Floating Bottom Dock (IME Input + Quick Controls) -->
       <StackPanel x:Name="ViewerBottomDock" VerticalAlignment="Bottom" Margin="12,0,12,18" Spacing="8">
