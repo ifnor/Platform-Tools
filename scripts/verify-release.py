@@ -19,6 +19,7 @@ def verify(version, directory):
     for rid in ('osx-x64', 'osx-arm64'):
         for suffix in ('-portable.tar.gz', '-app.zip', '.dmg'):
             expected.add(f'PlatformTools-{version}-{rid}{suffix}')
+    expected.add(f'PlatformTools-{version}-android-arm64.apk')
     actual = {p.name for p in root.iterdir() if p.name != 'SHA256SUMS.txt'}
     if actual != expected:
         raise ValueError(f'Missing: {expected - actual}; unexpected: {actual - expected}')

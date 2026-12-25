@@ -1,13 +1,16 @@
 using System;
 using System.IO;
 using System.Linq;
+#if !ANDROID
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
+#endif
 
 namespace PlatformTools.App.Services;
 
 internal static class SharedFileAccess
 {
+#if !ANDROID
     public static string[] RequestSegments(HttpRequest request)
     {
         // Path is already partially decoded by Kestrel. Decode RawTarget exactly once so
@@ -20,6 +23,7 @@ internal static class SharedFileAccess
         if (segments.Any(segment => !ValidName(segment))) throw new ArgumentException("Invalid path.");
         return segments;
     }
+#endif
 
     public static bool ValidName(string name) => name.Length is > 0 and <= 255 &&
         !name.StartsWith('.') && !name.EndsWith('.') && !name.EndsWith(' ') &&

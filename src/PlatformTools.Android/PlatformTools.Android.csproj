@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <Nullable>enable</Nullable>
+    <ApplicationId>com.ifnor.platformtools</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3.20</ApplicationDisplayVersion>
+    <Version>0.3.20</Version>
+    <AssemblyName>PlatformTools.Android</AssemblyName>
+    <RootNamespace>PlatformTools.Android</RootNamespace>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <AndroidUseAapt2>true</AndroidUseAapt2>
+    <AndroidCreatePackagePerAbi>false</AndroidCreatePackagePerAbi>
+    <DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Android" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.2" />
+  </ItemGroup>
+
+  <!-- Share portable core modules directly without pulling AspNetCore into Android -->
+  <ItemGroup>
+    <Compile Include="../PlatformTools.Core/Models/ShareProfile.cs" Link="Shared/Models/ShareProfile.cs" />
+    <Compile Include="../PlatformTools.Core/Models/ServiceProtocols.cs" Link="Shared/Models/ServiceProtocols.cs" />
+    <Compile Include="../PlatformTools.Core/Models/LocalFtpOptions.cs" Link="Shared/Models/LocalFtpOptions.cs" />
+    <Compile Include="../PlatformTools.Core/Services/AppPaths.cs" Link="Shared/Services/AppPaths.cs" />
+    <Compile Include="../PlatformTools.Core/Services/SecretStore.cs" Link="Shared/Services/SecretStore.cs" />
+    <Compile Include="../PlatformTools.Core/Services/SharedFileAccess.cs" Link="Shared/Services/SharedFileAccess.cs" />
+    <Compile Include="../PlatformTools.Core/Services/ManagedFtpServer.cs" Link="Shared/Services/ManagedFtpServer.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/RemoteControlModels.cs" Link="Shared/RemoteControl/RemoteControlModels.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/RemoteControlSession.cs" Link="Shared/RemoteControl/RemoteControlSession.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/RemoteSessionCipher.cs" Link="Shared/RemoteControl/RemoteSessionCipher.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/RemoteBinaryFrame.cs" Link="Shared/RemoteControl/RemoteBinaryFrame.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/LanDirectTransport.cs" Link="Shared/RemoteControl/LanDirectTransport.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/StunClient.cs" Link="Shared/RemoteControl/StunClient.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/UdpHolePunchTransport.cs" Link="Shared/RemoteControl/UdpHolePunchTransport.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/DesktopPlatformSupport.cs" Link="Shared/RemoteControl/DesktopPlatformSupport.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/CrossPlatformDesktopBackends.cs" Link="Shared/RemoteControl/CrossPlatformDesktopBackends.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/RemoteAudioAndUnattended.cs" Link="Shared/RemoteControl/RemoteAudioAndUnattended.cs" />
+    <Compile Include="../PlatformTools.Core/RemoteControl/RemoteControlClient.cs" Link="Shared/RemoteControl/RemoteControlClient.cs" />
+  </ItemGroup>
+</Project>

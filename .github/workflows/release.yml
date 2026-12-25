@@ -116,8 +116,54 @@ jobs:
             artifacts/*.deb
             artifacts/*.AppImage
             artifacts/*.dmg
+  package-android:
+    needs: [version, test]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Install Android workload
+        run: dotnet workload install android
+      - name: Build and sign Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/android-out
+          KEYSTORE="$PWD/artifacts/android-release.keystore"
+          keytool -genkeypair -v -keystore "$KEYSTORE" -alias platformtools \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass platformtools-release -keypass platformtools-release \
+            -dname "CN=ifnor, OU=Platform Tools, O=ifnor, L=Internet, C=CN"
+          dotnet publish src/PlatformTools.Android/PlatformTools.Android.csproj \
+            -c Release -f net10.0-android \
+            -p:Version="$VERSION" \
+            -p:ApplicationDisplayVersion="$VERSION" \
+            -p:AndroidPackageFormat=apk \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$KEYSTORE" \
+            -p:AndroidSigningKeyAlias=platformtools \
+            -p:AndroidSigningKeyPass=platformtools-release \
+            -p:AndroidSigningStorePass=platformtools-release \
+            -o artifacts/android-out
+          APK=$(find artifacts/android-out -maxdepth 2 -name "*-Signed.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            APK=$(find artifacts/android-out -maxdepth 2 -name "*.apk" | head -n 1)
+          fi
+          test -n "$APK"
+          cp "$APK" "artifacts/PlatformTools-$VERSION-android-arm64.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlatformTools-android-arm64
+          if-no-files-found: error
+          retention-days: 14
+          path: artifacts/PlatformTools-*-android-arm64.apk
   publish:
-    needs: [version, package-windows, package-unix]
+    needs: [version, package-windows, package-unix, package-android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

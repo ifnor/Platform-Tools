@@ -1,0 +1,378 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Platform.Storage;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using PlatformTools.App.Models;
+using PlatformTools.App.Services;
+using PlatformTools.Core.RemoteControl;
+
+namespace PlatformTools.Android;
+
+public partial class MobileShellView : UserControl
+{
+    private readonly RemoteControlClient _client = new();
+    private ManagedFtpServer? _ftpServer;
+    private ShareProfile? _parsedProfile;
+    private Bitmap? _decodedBitmap;
+    private WriteableBitmap? _reusableBgra;
+    private bool _allowControl;
+    private bool _trackpadMode;
+    private bool _pointerDown;
+    private Point _lastPointerPos;
+    private double _cursorX = 0.5;
+    private double _cursorY = 0.5;
+
+    public MobileShellView()
+    {
+        InitializeComponent();
+        DeviceIdText.Text = _client.DeviceId;
+
+        _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = msg);
+        _client.SessionPending += (_, s) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = $"指纹 {s.SessionFingerprint} · 等待电脑端确认…");
+        _client.SessionAuthorized += (_, s) => Dispatcher.UIThread.Post(() =>
+        {
+            RemoteStatusText.Text = $"已连接（指纹 {s.SessionFingerprint}）";
+            StopRemoteButton.IsEnabled = true;
+            ConnectRemoteButton.IsEnabled = false;
+            RemoteViewerOverlay.IsVisible = true;
+            ViewerTelemetryText.Text = $"E2EE · {_client.ActivePathDetail}";
+        });
+        _client.HostModeSynced += (_, allowed) => Dispatcher.UIThread.Post(() =>
+        {
+            if (!allowed) SetControlMode(false);
+            TouchControlToggleBtn.IsEnabled = allowed;
+            if (!allowed) TouchControlToggleBtn.Content = "被控端锁定";
+        });
+        _client.TelemetryUpdated += (_, t) => Dispatcher.UIThread.Post(() =>
+        {
+            var e2ee = _client.IsE2eeReady ? "E2EE · " : "";
+            ViewerTelemetryText.Text = t.RttMs > 0 ? $"{e2ee}{_client.ActivePathDetail} · {t.RttMs} ms" : $"{e2ee}{_client.ActivePathDetail}";
+        });
+        _client.FrameReceived += (_, frame) => Dispatcher.UIThread.Post(() => RenderFrame(frame));
+        _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
+        {
+            RemoteViewerOverlay.IsVisible = false;
+            StopRemoteButton.IsEnabled = false;
+            ConnectRemoteButton.IsEnabled = true;
+            DisposeBitmaps();
+            if (!string.IsNullOrWhiteSpace(reason) && reason != "stopped")
+                RemoteStatusText.Text = reason;
+        });
+
+        MainActivity.PtlinkBytesReceived += (_, bytes) => LoadPtlinkBytes(bytes);
+    }
+
+    private void SelectTab(Control activeTab, Button activeBtn)
+    {
+        foreach (var tab in new Control[] { TabRemote, TabConnect, TabFtp, TabSettings })
+            tab.IsVisible = ReferenceEquals(tab, activeTab);
+        foreach (var btn in new[] { NavRemoteBtn, NavConnectBtn, NavFtpBtn, NavSettingsBtn })
+            btn.Classes.Set("active", ReferenceEquals(btn, activeBtn));
+    }
+
+    private void NavRemote_Click(object? s, RoutedEventArgs e) => SelectTab(TabRemote, NavRemoteBtn);
+    private void NavConnect_Click(object? s, RoutedEventArgs e) => SelectTab(TabConnect, NavConnectBtn);
+    private void NavFtp_Click(object? s, RoutedEventArgs e) => SelectTab(TabFtp, NavFtpBtn);
+    private void NavSettings_Click(object? s, RoutedEventArgs e) => SelectTab(TabSettings, NavSettingsBtn);
+
+    private async void ConnectRemote_Click(object? s, RoutedEventArgs e) => await ConnectRemoteCoreAsync();
+
+    private async Task ConnectRemoteCoreAsync()
+    {
+        try
+        {
+            var raw = (PairingCodeBox.Text ?? "").Trim();
+            if (raw.Length > 20)
+            {
+                try
+                {
+                    var parsed = ShareProfile.Parse(raw);
+                    if (parsed.IsRemoteControl)
+                    {
+                        SignalingUrlBox.Text = parsed.Hostname;
+                        raw = parsed.PairingCode ?? "";
+                        PairingCodeBox.Text = raw;
+                    }
+                }
+                catch { }
+            }
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                RemoteStatusText.Text = "请输入配对码或粘贴一键分享码。";
+                return;
+            }
+            var pass = string.IsNullOrWhiteSpace(UnattendedPassBox.Text) ? null : UnattendedPassBox.Text.Trim();
+            RemoteStatusText.Text = "正在连接信令服务…";
+            await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, new RemoteSessionPermissions(AllowControl: true), pass);
+        }
+        catch (Exception ex) { RemoteStatusText.Text = ex.Message; }
+    }
+
+    private async void StopRemote_Click(object? s, RoutedEventArgs e)
+    {
+        await _client.StopSessionAsync("stopped");
+        RemoteStatusText.Text = "会话已断开。";
+    }
+
+    private void RenderFrame(EncodedRemoteFrame encoded)
+    {
+        if (string.Equals(encoded.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            using var ms = new MemoryStream(encoded.Payload, writable: false);
+            var next = new Bitmap(ms);
+            var old = _decodedBitmap;
+            _decodedBitmap = next;
+            RemoteCanvas.Source = next;
+            old?.Dispose();
+        }
+        else
+        {
+            var bgra = FrameCodec.DecompressBgra(encoded.Payload, encoded.Width * encoded.Height * 4);
+            if (_reusableBgra is null || _reusableBgra.PixelSize.Width != encoded.Width || _reusableBgra.PixelSize.Height != encoded.Height)
+            {
+                _reusableBgra?.Dispose();
+                _reusableBgra = new WriteableBitmap(new PixelSize(encoded.Width, encoded.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                RemoteCanvas.Source = _reusableBgra;
+            }
+            using (var fb = _reusableBgra.Lock())
+                Marshal.Copy(bgra, 0, fb.Address, Math.Min(bgra.Length, fb.RowBytes * fb.Size.Height));
+            RemoteCanvas.InvalidateVisual();
+        }
+    }
+
+    private void DisposeBitmaps()
+    {
+        RemoteCanvas.Source = null;
+        _decodedBitmap?.Dispose(); _decodedBitmap = null;
+        _reusableBgra?.Dispose(); _reusableBgra = null;
+    }
+
+    private void ToggleControl_Click(object? s, RoutedEventArgs e) => SetControlMode(!_allowControl);
+
+    private void SetControlMode(bool allow)
+    {
+        _allowControl = allow;
+        _client.SetMode(allow ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly);
+        TouchControlToggleBtn.Content = allow ? "控制中" : "仅查看";
+    }
+
+    private void ToggleTouchMode_Click(object? s, RoutedEventArgs e)
+    {
+        _trackpadMode = !_trackpadMode;
+        TouchModeToggleBtn.Content = _trackpadMode ? "触控板" : "直触";
+    }
+
+    private async void Canvas_PointerPressed(object? s, PointerPressedEventArgs e)
+    {
+        if (!_allowControl) return;
+        var pos = e.GetPosition(RemoteCanvas);
+        _pointerDown = true;
+        _lastPointerPos = pos;
+        if (!_trackpadMode && TryNormalize(pos, out var nx, out var ny))
+        {
+            _cursorX = nx; _cursorY = ny;
+            await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 1));
+        }
+    }
+
+    private async void Canvas_PointerMoved(object? s, PointerEventArgs e)
+    {
+        if (!_allowControl || !_pointerDown) return;
+        var pos = e.GetPosition(RemoteCanvas);
+        var bounds = RemoteCanvas.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+
+        if (_trackpadMode)
+        {
+            _cursorX = Math.Clamp(_cursorX + (pos.X - _lastPointerPos.X) / bounds.Width, 0, 1);
+            _cursorY = Math.Clamp(_cursorY + (pos.Y - _lastPointerPos.Y) / bounds.Height, 0, 1);
+            _lastPointerPos = pos;
+        }
+        else if (TryNormalize(pos, out var nx, out var ny))
+        {
+            _cursorX = nx; _cursorY = ny;
+        }
+        await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseMove, _cursorX, _cursorY));
+    }
+
+    private async void Canvas_PointerReleased(object? s, PointerReleasedEventArgs e)
+    {
+        if (!_allowControl || !_pointerDown) return;
+        _pointerDown = false;
+        if (_trackpadMode)
+        {
+            var pos = e.GetPosition(RemoteCanvas);
+            if (Math.Abs(pos.X - _lastPointerPos.X) < 8 && Math.Abs(pos.Y - _lastPointerPos.Y) < 8)
+            {
+                await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 1));
+                await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 1));
+            }
+        }
+        else
+        {
+            await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 1));
+        }
+    }
+
+    private bool TryNormalize(Point pos, out double nx, out double ny)
+    {
+        var bounds = RemoteCanvas.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) { nx = ny = 0; return false; }
+        nx = Math.Clamp(pos.X / bounds.Width, 0, 1);
+        ny = Math.Clamp(pos.Y / bounds.Height, 0, 1);
+        return true;
+    }
+
+    private void ToggleIme_Click(object? s, RoutedEventArgs e)
+    {
+        ImeInputBar.IsVisible = !ImeInputBar.IsVisible;
+        if (ImeInputBar.IsVisible) ImeTextBox.Focus();
+    }
+
+    private async void SendImeText_Click(object? s, RoutedEventArgs e)
+    {
+        var text = ImeTextBox.Text;
+        if (!_allowControl || string.IsNullOrEmpty(text)) return;
+        await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.TextInput, Text: text));
+        ImeTextBox.Text = "";
+    }
+
+    private async void RightClick_Click(object? s, RoutedEventArgs e)
+    {
+        if (!_allowControl) return;
+        await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 2));
+        await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 2));
+    }
+
+    private async void WheelUp_Click(object? s, RoutedEventArgs e) { if (_allowControl) await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseWheel, _cursorX, _cursorY, WheelDelta: 240)); }
+    private async void WheelDown_Click(object? s, RoutedEventArgs e) { if (_allowControl) await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseWheel, _cursorX, _cursorY, WheelDelta: -240)); }
+    private async void KeyBack_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x08);
+    private async void KeyEnter_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x0D);
+    private async void KeyEsc_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x1B);
+    private async void KeyWinD_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x5B, 0x44);
+    private async void KeyAltTab_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x12, 0x09);
+
+    private async Task SendKeyComboAsync(params int[] vks)
+    {
+        if (!_allowControl) return;
+        foreach (var vk in vks) await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.KeyDown, ButtonOrKeyCode: vk));
+        for (var i = vks.Length - 1; i >= 0; i--) await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.KeyUp, ButtonOrKeyCode: vks[i]));
+    }
+
+    // --- Tab 2: .ptlink & Share Code ---
+    private void ParseShare_Click(object? s, RoutedEventArgs e)
+    {
+        try
+        {
+            _parsedProfile = ShareProfile.Parse(ShareCodeBox.Text ?? "");
+            ShowParsedProfile(_parsedProfile);
+        }
+        catch (Exception ex) { ConnectResultText.Text = ex.Message; OpenParsedActionButton.IsVisible = false; }
+    }
+
+    private async void ImportPtlink_Click(object? s, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "选择 .ptlink 文件", AllowMultiple = false });
+            if (files.Count == 0) return;
+            await using var stream = await files[0].OpenReadAsync();
+            var bytes = await ShareProfile.ReadFileBytesAsync(stream);
+            LoadPtlinkBytes(bytes);
+        }
+        catch (Exception ex) { ConnectResultText.Text = ex.Message; }
+    }
+
+    private void LoadPtlinkBytes(byte[] bytes)
+    {
+        SelectTab(TabConnect, NavConnectBtn);
+        try
+        {
+            var pwd = string.IsNullOrEmpty(PtlinkPasswordBox.Text) ? null : PtlinkPasswordBox.Text;
+            _parsedProfile = ShareProfile.ParseBytes(bytes, pwd);
+            ShowParsedProfile(_parsedProfile);
+        }
+        catch (Exception ex) { ConnectResultText.Text = ex.Message; OpenParsedActionButton.IsVisible = false; }
+    }
+
+    private void ShowParsedProfile(ShareProfile p)
+    {
+        ConnectResultText.Text = $"名称：{p.Name}\n协议：{p.Protocol.ToUpperInvariant()}\n目标：{p.Hostname}";
+        OpenParsedActionButton.IsVisible = p.IsRemoteControl || p.Protocol is "http" or "https";
+        OpenParsedActionButton.Content = p.IsRemoteControl ? "一键连接远程桌面" : "在浏览器中打开";
+    }
+
+    private async void OpenParsedAction_Click(object? s, RoutedEventArgs e)
+    {
+        if (_parsedProfile is null) return;
+        if (_parsedProfile.IsRemoteControl)
+        {
+            SignalingUrlBox.Text = _parsedProfile.Hostname;
+            PairingCodeBox.Text = _parsedProfile.PairingCode ?? "";
+            SelectTab(TabRemote, NavRemoteBtn);
+            await ConnectRemoteCoreAsync();
+        }
+        else if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher && Uri.TryCreate(_parsedProfile.Hostname, UriKind.Absolute, out var uri))
+        {
+            await launcher.LaunchUriAsync(uri);
+        }
+    }
+
+    // --- Tab 3: Phone FTP ---
+    private async void StartFtp_Click(object? s, RoutedEventArgs e)
+    {
+        try
+        {
+            var sharedDir = Path.Combine(AppPaths.Current.ConfigDirectory, "ftp-shared");
+            Directory.CreateDirectory(sharedDir);
+            var options = new LocalFtpOptions(
+                sharedDir,
+                (FtpUserBox.Text ?? "").Trim(),
+                Port: 2121,
+                PassiveStart: 30000,
+                PassiveEnd: 30009,
+                Writable: FtpWritableBox.IsChecked == true).Validate();
+
+            _ftpServer = new ManagedFtpServer();
+            var passwords = options.IsAnonymous
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string> { [options.User] = FtpPassBox.Text ?? "" };
+            await _ftpServer.StartAsync(options, passwords);
+
+            var ip = LanDirectTransport.GetLocalIpv4Candidates(2121).FirstOrDefault(c => !c.StartsWith("127.0.0.1")) ?? "127.0.0.1:2121";
+            FtpStateText.Text = $"FTP 运行中 · ftp://{ip} ({(options.IsAnonymous ? "匿名" : options.User)} · {(options.Writable ? "读写" : "只读")})";
+            StartFtpButton.IsEnabled = false;
+            StopFtpButton.IsEnabled = true;
+        }
+        catch (Exception ex) { FtpStateText.Text = ex.Message; }
+    }
+
+    private async void StopFtp_Click(object? s, RoutedEventArgs e)
+    {
+        if (_ftpServer is { } srv)
+        {
+            _ftpServer = null;
+            await srv.DisposeAsync();
+        }
+        FtpStateText.Text = "FTP 已停止";
+        StartFtpButton.IsEnabled = true;
+        StopFtpButton.IsEnabled = false;
+    }
+
+    // --- Tab 4: Settings ---
+    private void ThemeSystem_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Default; }
+    private void ThemeLight_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Light; }
+    private void ThemeDark_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Dark; }
+}
