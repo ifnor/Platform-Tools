@@ -46,6 +46,7 @@ public partial class MobileShellView : UserControl
     private double _lastPinchDist;
     private Point _lastPinchMid;
     private readonly Dictionary<int, Point> _activePointers = new();
+    private DateTimeOffset _lastPointerUtc = DateTimeOffset.MinValue;
     private readonly DispatcherTimer _statsTimer;
     private int _rxFrameCount;
     private long _rxByteCount;
@@ -75,6 +76,9 @@ public partial class MobileShellView : UserControl
             ConnectRemoteButton.IsEnabled = false;
             RemoteViewerOverlay.IsVisible = true;
             Background = new SolidColorBrush(Color.Parse("#070A0F"));
+            _activePointers.Clear();
+            _isPinching = false;
+            _pointerDown = false;
             ResetZoom();
             ApplyImmersiveMode(true);
             SetControlMode(s.Mode == RemoteControlMode.AllowControl);
@@ -111,6 +115,9 @@ public partial class MobileShellView : UserControl
             OrientationBtn.Classes.Set("active", false);
             ApplyImmersiveMode(false);
             MainActivity.SetLandscape(false);
+            _activePointers.Clear();
+            _isPinching = false;
+            _pointerDown = false;
             ResetZoom();
             ViewerCollapsedPill.Content = "▼ 展开控制栏";
             StopRemoteButton.IsEnabled = false;
@@ -277,6 +284,15 @@ public partial class MobileShellView : UserControl
 
     private async void Canvas_PointerPressed(object? s, PointerPressedEventArgs e)
     {
+        var now = DateTimeOffset.UtcNow;
+        if (_activePointers.Count > 0 && (now - _lastPointerUtc).TotalSeconds > 2)
+        {
+            _activePointers.Clear();
+            _isPinching = false;
+            _pointerDown = false;
+        }
+        _lastPointerUtc = now;
+
         var pos = e.GetPosition(CanvasHost);
         _activePointers[e.Pointer.Id] = pos;
 
@@ -309,6 +325,7 @@ public partial class MobileShellView : UserControl
 
     private async void Canvas_PointerMoved(object? s, PointerEventArgs e)
     {
+        _lastPointerUtc = DateTimeOffset.UtcNow;
         var pos = e.GetPosition(CanvasHost);
         if (_activePointers.ContainsKey(e.Pointer.Id))
             _activePointers[e.Pointer.Id] = pos;

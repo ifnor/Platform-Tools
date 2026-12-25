@@ -158,4 +158,5 @@ public sealed record SignalingMessage
     public int AudioSampleRate { get; init; }
     public int AudioChannels { get; init; }
     public bool PermanentPairing { get; init; }
+    public bool DirectControlSupported { get; init; }
 }

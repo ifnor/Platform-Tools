@@ -33,6 +33,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
     private LanDirectTransport? _lanDirect;
     private UdpHolePunchTransport? _udpP2p;
     private string[]? _pendingPeerUdpCandidates;
+    private bool _peerSupportsDirectControl;
     private RemoteSessionPermissions _pendingPermissions = new();
     private string? _peerIdentityPublicKey;
     private string? _lastSignalingUrl;
@@ -395,10 +396,14 @@ public sealed class RemoteControlClient : IAsyncDisposable
             json = "e2ee:" + Convert.ToBase64String(encrypted);
         }
 
-        // Send input directly over LAN/UDP P2P when connected to avoid cloud relay latency!
-        var directPacket = RemoteBinaryFrame.PackInput(json);
-        if (await TrySendDirectAsync(directPacket, ct))
-            return;
+        // Send input directly over LAN/UDP P2P when peer supports Direct P2P control (avoids cloud relay latency),
+        // falling back to WebSocket signaling automatically for older peers or relay-only sessions.
+        if (_peerSupportsDirectControl)
+        {
+            var directPacket = RemoteBinaryFrame.PackInput(json);
+            if (await TrySendDirectAsync(directPacket, ct))
+                return;
+        }
 
         await SendAsync(new SignalingMessage
         {
@@ -458,6 +463,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
         Interlocked.Exchange(ref _inFlightFrames, 0);
         _nextSeq = 0;
         _sentAt.Clear();
+        _peerSupportsDirectControl = false;
         RttMs = 0;
         AdaptiveQualityOffset = 0;
         ActivePathMode = ConnectionPathMode.Relayed;
@@ -472,7 +478,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
             Type = "e2ee_key",
             SessionId = sessionId,
             EphemeralPublicKey = _cipher.EphemeralPublicKeyBase64,
-            EphemeralSignature = _cipher.SignEphemeralKey(_identity, sessionId)
+            EphemeralSignature = _cipher.SignEphemeralKey(_identity, sessionId),
+            DirectControlSupported = true
         }, ct);
     }
 
@@ -653,11 +660,13 @@ public sealed class RemoteControlClient : IAsyncDisposable
     {
         if (RemoteBinaryFrame.TryUnpackAck(packet, out var ackSeq))
         {
+            _peerSupportsDirectControl = true;
             HandleFrameAck(ackSeq);
             return;
         }
         if (RemoteBinaryFrame.TryUnpackInput(packet, out var directInputJson))
         {
+            _peerSupportsDirectControl = true;
             HandleInputJson(directInputJson);
             return;
         }
@@ -685,7 +694,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
 
     private async Task SendAckFastAsync(string sessionId, uint sequence)
     {
-        if (await TrySendDirectAsync(RemoteBinaryFrame.PackAck(sequence), CancellationToken.None))
+        if (_peerSupportsDirectControl && await TrySendDirectAsync(RemoteBinaryFrame.PackAck(sequence), CancellationToken.None))
             return;
         await SendAsync(new SignalingMessage
         {
@@ -837,6 +846,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 }
                 _cipher ??= new RemoteSessionCipher();
                 _cipher.DeriveSharedKey(msg.EphemeralPublicKey, Session.SessionId);
+                if (msg.DirectControlSupported) _peerSupportsDirectControl = true;
                 E2eeReady?.Invoke(this, EventArgs.Empty);
                 StateChanged?.Invoke(this, EventArgs.Empty);
                 break;

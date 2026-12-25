@@ -630,4 +630,64 @@ public sealed class RemoteControlPlatformTests
         Assert.Equal(sampleJson, unpackedJson);
         Assert.False(RemoteBinaryFrame.TryUnpackAck(inputBytes, out _));
     }
+
+    [Fact]
+    public async Task DirectP2p_EndToEnd_DeliversFrameAckAndInputOverLanDirect()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pt-direct-input-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await using var server = new RemoteSignalingServer();
+            await server.StartAsync(System.Net.IPAddress.Loopback, 0);
+            var wsUrl = server.WebSocketUri.ToString();
+
+            await using var host = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "h")));
+            await using var ctrl = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "c")));
+
+            var codeTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var incomingTcs = new TaskCompletionSource<IncomingPairingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ctrlAuthTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var directTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inputTcs = new TaskCompletionSource<RemoteInputEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ackRttTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            host.PairingCodeCreated += (_, c) => codeTcs.TrySetResult(c);
+            host.IncomingPairingRequested += (_, req) => incomingTcs.TrySetResult(req);
+            host.InputReceived += (_, ev) => inputTcs.TrySetResult(ev);
+            host.TelemetryUpdated += (_, t) => { if (t.RttMs > 0) ackRttTcs.TrySetResult(t.RttMs); };
+            ctrl.SessionAuthorized += (_, _) => ctrlAuthTcs.TrySetResult(true);
+            ctrl.TelemetryUpdated += (_, t) => { if (t.Path == ConnectionPathMode.Direct) directTcs.TrySetResult(true); };
+
+            await host.CreatePairingCodeAsync(wsUrl);
+            var code = await codeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await ctrl.RequestPairingAsync(wsUrl, code, new RemoteSessionPermissions(AllowControl: true));
+            var req = await incomingTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await host.AcceptPairingAsync(req.SessionId, req.SessionFingerprint, new RemoteSessionPermissions(AllowControl: true));
+            Assert.True(await ctrlAuthTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.True(await directTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            // Wait briefly for E2EE key exchange to finish
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(2);
+            while ((!host.IsE2eeReady || !ctrl.IsE2eeReady) && DateTimeOffset.UtcNow < deadline)
+                await Task.Delay(20);
+            Assert.True(host.IsE2eeReady);
+            Assert.True(ctrl.IsE2eeReady);
+
+            // Send a frame over Direct P2P and verify Direct ACK RTT updates
+            await host.SendEncodedFrameAsync(640, 360, "jpeg", [0xFF, 0xD8, 1, 2, 3]);
+            Assert.True(await ackRttTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)) >= 1);
+
+            // Send mouse click over Direct P2P and verify Host receives it
+            await ctrl.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, 0.42, 0.73, 1));
+            var received = await inputTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(RemoteInputKind.MouseDown, received.Kind);
+            Assert.Equal(0.42, received.NormalizedX);
+            Assert.Equal(0.73, received.NormalizedY);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }
