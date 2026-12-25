@@ -25,6 +25,7 @@ public partial class MobileShellView : UserControl
     private readonly RemoteControlClient _client = new();
     private ManagedFtpServer? _ftpServer;
     private ShareProfile? _parsedProfile;
+    private AndroidReleaseInfo? _availableRelease;
     private Bitmap? _decodedBitmap;
     private WriteableBitmap? _reusableBgra;
     private int _frameWidth = 1280;
@@ -50,6 +51,7 @@ public partial class MobileShellView : UserControl
     {
         InitializeComponent();
         DeviceIdText.Text = _client.DeviceId;
+        AppVersionText.Text = $"Platform Tools Android · v{AndroidAppUpdater.CurrentVersion} · E2EE + P2P";
         FtpRootBox.Text = ResolveDefaultFtpDirectory();
         AttachedToVisualTree += (_, _) =>
         {
@@ -588,8 +590,66 @@ public partial class MobileShellView : UserControl
         StopFtpButton.IsEnabled = false;
     }
 
-    // --- Tab 4: Settings ---
+    // --- Tab 4: Settings & Self-Update ---
     private void ThemeSystem_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Default; }
     private void ThemeLight_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Light; }
     private void ThemeDark_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Dark; }
+
+    private async void CheckUpdate_Click(object? s, RoutedEventArgs e)
+    {
+        CheckUpdateBtn.IsEnabled = false;
+        InstallUpdateBtn.IsVisible = false;
+        OpenReleasesBtn.IsVisible = true;
+        UpdateStatusText.Text = "正在检查最新版本…";
+        try
+        {
+            var latest = await AndroidAppUpdater.CheckForUpdateAsync();
+            if (latest is null)
+            {
+                UpdateStatusText.Text = $"当前已是最新版本（v{AndroidAppUpdater.CurrentVersion}），或最新稳定版尚未附带 APK。";
+            }
+            else if (AndroidAppUpdater.IsNewerVersion(latest.Version, AndroidAppUpdater.CurrentVersion))
+            {
+                _availableRelease = latest;
+                UpdateStatusText.Text = $"发现新版本 v{latest.Version}（当前 v{AndroidAppUpdater.CurrentVersion}）";
+                InstallUpdateBtn.IsVisible = true;
+                OpenReleasesBtn.IsVisible = false;
+            }
+            else
+            {
+                UpdateStatusText.Text = $"当前已是最新版本（v{AndroidAppUpdater.CurrentVersion}）。";
+            }
+        }
+        catch (Exception ex) { UpdateStatusText.Text = ex.Message; }
+        finally { CheckUpdateBtn.IsEnabled = true; }
+    }
+
+    private async void InstallUpdate_Click(object? s, RoutedEventArgs e)
+    {
+        if (_availableRelease is not { } release) return;
+        CheckUpdateBtn.IsEnabled = false;
+        InstallUpdateBtn.IsEnabled = false;
+        UpdateProgressBar.Value = 0;
+        UpdateProgressBar.IsVisible = true;
+        try
+        {
+            var progress = new Progress<double>(pct => Dispatcher.UIThread.Post(() => UpdateProgressBar.Value = pct));
+            var status = new Progress<string>(msg => Dispatcher.UIThread.Post(() => UpdateStatusText.Text = msg));
+            var apkPath = await AndroidAppUpdater.DownloadAndVerifyApkAsync(release, progress, status);
+            UpdateStatusText.Text = "校验通过，正在调起系统安装器…";
+            AndroidAppUpdater.LaunchApkInstaller(apkPath);
+        }
+        catch (Exception ex) { UpdateStatusText.Text = "更新失败：" + ex.Message; }
+        finally
+        {
+            CheckUpdateBtn.IsEnabled = true;
+            InstallUpdateBtn.IsEnabled = true;
+        }
+    }
+
+    private async void OpenReleases_Click(object? s, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this)?.Launcher is { } launcher)
+            await launcher.LaunchUriAsync(new Uri(_availableRelease?.HtmlUrl ?? AndroidAppUpdater.ReleasesPageUrl));
+    }
 }

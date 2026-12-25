@@ -170,8 +170,25 @@
               </StackPanel>
 
               <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
-                <TextBlock Text="Platform Tools Android · v0.3.20 · E2EE + P2P" Classes="muted" FontSize="12"/>
+                <TextBlock x:Name="AppVersionText" Text="Platform Tools Android · v0.3.20 · E2EE + P2P" Classes="muted" FontSize="12"/>
               </Border>
+            </StackPanel>
+          </Border>
+
+          <!-- Self-Update Card -->
+          <Border Classes="card">
+            <StackPanel Spacing="12">
+              <StackPanel Spacing="2">
+                <TextBlock Text="软件更新" FontSize="16" FontWeight="Bold"/>
+                <TextBlock Text="来源：GitHub Releases（自动校验 SHA256，支持镜像加速）" Classes="muted" FontSize="11.5"/>
+              </StackPanel>
+              <TextBlock x:Name="UpdateStatusText" Text="点击下方按钮检查最新版本" Classes="muted" FontSize="12.5" TextWrapping="Wrap"/>
+              <ProgressBar x:Name="UpdateProgressBar" IsVisible="False" Minimum="0" Maximum="100" Height="6" CornerRadius="3"/>
+              <Grid ColumnDefinitions="*,8,*">
+                <Button x:Name="CheckUpdateBtn" Classes="secondary" Content="检查更新" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="CheckUpdate_Click"/>
+                <Button x:Name="InstallUpdateBtn" Grid.Column="2" Classes="primary" Content="下载并安装" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="InstallUpdate_Click"/>
+                <Button x:Name="OpenReleasesBtn" Grid.Column="2" Classes="secondary" Content="发布页" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OpenReleases_Click"/>
+              </Grid>
             </StackPanel>
           </Border>
         </StackPanel>
