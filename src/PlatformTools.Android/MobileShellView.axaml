@@ -78,6 +78,14 @@
                 <TextBox x:Name="PtlinkPasswordBox" PasswordChar="●" PlaceholderText="输入 .ptlink 密码"/>
               </StackPanel>
 
+              <StackPanel Spacing="6">
+                <TextBlock Text="共享目录" Classes="eyebrow"/>
+                <Grid ColumnDefinitions="*,8,Auto">
+                  <TextBox x:Name="FtpRootBox" FontFamily="monospace" FontSize="12.5" PlaceholderText="选择要共享的手机目录"/>
+                  <Button Grid.Column="2" Classes="secondary" Content="选择目录" Click="ChooseFtpRoot_Click"/>
+                </Grid>
+              </StackPanel>
+
               <Grid ColumnDefinitions="*,10,*">
                 <Button Classes="primary" Content="解析分享码" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ParseShare_Click"/>
                 <Button Grid.Column="2" Classes="secondary" Content="导入 .ptlink" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ImportPtlink_Click"/>
@@ -116,6 +124,14 @@
                 </StackPanel>
               </Border>
 
+              <StackPanel Spacing="6">
+                <TextBlock Text="共享目录" Classes="eyebrow"/>
+                <Grid ColumnDefinitions="*,8,Auto">
+                  <TextBox x:Name="FtpRootBox" FontFamily="monospace" FontSize="12.5" PlaceholderText="选择要共享的手机目录"/>
+                  <Button Grid.Column="2" Classes="secondary" Content="选择目录" Click="ChooseFtpRoot_Click"/>
+                </Grid>
+              </StackPanel>
+
               <Grid ColumnDefinitions="*,10,*">
                 <StackPanel Spacing="6">
                   <TextBlock Text="用户名（留空匿名）" Classes="eyebrow"/>
@@ -128,6 +144,14 @@
               </Grid>
 
               <ToggleSwitch x:Name="FtpWritableBox" OnContent="允许电脑写入与上传" OffContent="仅只读访问（推荐）"/>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="共享目录" Classes="eyebrow"/>
+                <Grid ColumnDefinitions="*,8,Auto">
+                  <TextBox x:Name="FtpRootBox" FontFamily="monospace" FontSize="12.5" PlaceholderText="选择要共享的手机目录"/>
+                  <Button Grid.Column="2" Classes="secondary" Content="选择目录" Click="ChooseFtpRoot_Click"/>
+                </Grid>
+              </StackPanel>
 
               <Grid ColumnDefinitions="*,10,*">
                 <Button x:Name="StartFtpButton" Classes="primary" Content="启动 FTP" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="StartFtp_Click"/>
@@ -202,53 +226,67 @@
       </Border>
     </Grid>
 
-    <!-- Full-Screen Touch Remote Desktop Viewer Overlay -->
-    <Grid x:Name="RemoteViewerOverlay" IsVisible="False" Background="#090C10" RowDefinitions="Auto,Auto,*,Auto,Auto">
-      <!-- Top Telemetry & Mode Bar (safe area padded) -->
-      <Border Background="#EB161B22" Padding="12,38,12,10" BorderBrush="#30363D" BorderThickness="0,0,0,1">
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <TextBlock x:Name="ViewerTelemetryText" Text="已连接 · 等待画面" Foreground="#E6EDF3" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-            <Button x:Name="TouchControlToggleBtn" Classes="keypill active" Content="控制中" Click="ToggleControl_Click"/>
-            <Button x:Name="TouchModeToggleBtn" Classes="keypill" Content="直触" Click="ToggleTouchMode_Click"/>
-            <Button Classes="keypill" Background="#3B1A1E" Foreground="#F85149" Content="断开" Click="StopRemote_Click"/>
-          </StackPanel>
-        </Grid>
-      </Border>
-
-      <!-- Host View-Only Lock Notice -->
-      <Border x:Name="HostLockedBanner" Grid.Row="1" IsVisible="False" Background="#3A2910" Padding="12,7">
-        <TextBlock Text="电脑端当前为「仅查看」模式，请在电脑端切换为「允许控制」即可操作" Foreground="#F5C065" FontSize="11.5" HorizontalAlignment="Center" TextWrapping="Wrap"/>
-      </Border>
-
-      <!-- Touch Canvas -->
-      <Image x:Name="RemoteCanvas" Grid.Row="2" Stretch="Uniform"
+    <!-- Full-Screen Modern Floating-HUD Remote Desktop Viewer Overlay -->
+    <Grid x:Name="RemoteViewerOverlay" IsVisible="False" Background="#070A0F">
+      <!-- Full-bleed Remote Desktop Canvas -->
+      <Image x:Name="RemoteCanvas" Stretch="Uniform"
              PointerPressed="Canvas_PointerPressed" PointerMoved="Canvas_PointerMoved" PointerReleased="Canvas_PointerReleased"/>
 
-      <!-- Inline Soft-Keyboard Text Input Bar -->
-      <Border x:Name="ImeInputBar" Grid.Row="3" IsVisible="False" Background="#161B22" Padding="10,8" BorderBrush="#30363D" BorderThickness="0,1,0,0">
-        <Grid ColumnDefinitions="*,8,Auto">
-          <TextBox x:Name="ImeTextBox" Foreground="#E6EDF3" Background="#0D1117" PlaceholderText="输入中文或英文后点击发送…"/>
-          <Button Grid.Column="2" Classes="primary" Content="发送" Click="SendImeText_Click"/>
-        </Grid>
-      </Border>
-
-      <!-- Bottom Mobile Quick-Key Bar -->
-      <Border Grid.Row="4" Background="#EB161B22" Padding="10,8,10,14" BorderBrush="#30363D" BorderThickness="0,1,0,0">
-        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <Button Classes="keypill" Content="键盘" Click="ToggleIme_Click"/>
-            <Button Classes="keypill" Content="右键" Click="RightClick_Click"/>
-            <Button Classes="keypill" Content="滚轮↑" Click="WheelUp_Click"/>
-            <Button Classes="keypill" Content="滚轮↓" Click="WheelDown_Click"/>
-            <Button Classes="keypill" Content="退格" Click="KeyBack_Click"/>
-            <Button Classes="keypill" Content="回车" Click="KeyEnter_Click"/>
-            <Button Classes="keypill" Content="Esc" Click="KeyEsc_Click"/>
-            <Button Classes="keypill" Content="Win+D" Click="KeyWinD_Click"/>
-            <Button Classes="keypill" Content="Alt+Tab" Click="KeyAltTab_Click"/>
+      <!-- Floating Top HUD Capsule (Expanded) -->
+      <StackPanel x:Name="ViewerTopHud" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="14,38,14,0" Spacing="8">
+        <Border Background="#E0111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="22" Padding="12,7"
+                BoxShadow="0 8 24 0 #66000000">
+          <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Ellipse Width="8" Height="8" Fill="#36B58B" VerticalAlignment="Center"/>
+            <TextBlock x:Name="ViewerTelemetryText" Text="已连接 · 等待画面" Foreground="#F1F5F9" FontSize="12" FontWeight="SemiBold"
+                       VerticalAlignment="Center" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
+            <Button Classes="keypill" Padding="9,5" Content="收起" Click="CollapseViewerHud_Click"/>
+            <Button Classes="keypill" Background="#3B1A1E" BorderBrush="#5C2327" Foreground="#F87171" Padding="10,5" Content="断开" Click="StopRemote_Click"/>
           </StackPanel>
-        </ScrollViewer>
-      </Border>
+        </Border>
+
+        <!-- Host View-Only Lock Pill -->
+        <Border x:Name="HostLockedBanner" IsVisible="False" Background="#E63B280D" BorderBrush="#854D0E" BorderThickness="1" CornerRadius="14" Padding="12,6" HorizontalAlignment="Center">
+          <TextBlock Text="电脑端当前为「仅查看」，请在电脑端切换为「允许控制」" Foreground="#FDE047" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap"/>
+        </Border>
+      </StackPanel>
+
+      <!-- Collapsed Floating Handle Pill -->
+      <Button x:Name="ViewerCollapsedPill" IsVisible="False" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,36,0,0"
+              Classes="keypill" Background="#B8111827" Padding="14,5" Content="▼ 展开控制栏" Click="ExpandViewerHud_Click"/>
+
+      <!-- Floating Bottom Dock (IME Input + Quick Controls) -->
+      <StackPanel x:Name="ViewerBottomDock" VerticalAlignment="Bottom" Margin="12,0,12,18" Spacing="8">
+        <!-- Inline Soft-Keyboard Bar -->
+        <Border x:Name="ImeInputBar" IsVisible="False" Background="#EB111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="16" Padding="10,8"
+                BoxShadow="0 8 24 0 #66000000">
+          <Grid ColumnDefinitions="*,8,Auto">
+            <TextBox x:Name="ImeTextBox" Foreground="#F1F5F9" Background="#0B1120" BorderBrush="#334155" PlaceholderText="输入中文或英文…"/>
+            <Button Grid.Column="2" Classes="primary" Padding="14,10" Content="发送" Click="SendImeText_Click"/>
+          </Grid>
+        </Border>
+
+        <!-- Floating Quick-Action Dock -->
+        <Border Background="#E0111827" BorderBrush="#334155" BorderThickness="1" CornerRadius="20" Padding="8,7"
+                BoxShadow="0 8 24 0 #66000000">
+          <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button x:Name="TouchControlToggleBtn" Classes="keypill active" Content="控制中" Click="ToggleControl_Click"/>
+              <Button x:Name="TouchModeToggleBtn" Classes="keypill" Content="直触" Click="ToggleTouchMode_Click"/>
+              <Button Classes="keypill" Content="键盘" Click="ToggleIme_Click"/>
+              <Button Classes="keypill" Content="右键" Click="RightClick_Click"/>
+              <Button Classes="keypill" Content="滚轮↑" Click="WheelUp_Click"/>
+              <Button Classes="keypill" Content="滚轮↓" Click="WheelDown_Click"/>
+              <Button Classes="keypill" Content="退格" Click="KeyBack_Click"/>
+              <Button Classes="keypill" Content="回车" Click="KeyEnter_Click"/>
+              <Button Classes="keypill" Content="Esc" Click="KeyEsc_Click"/>
+              <Button Classes="keypill" Content="Win+D" Click="KeyWinD_Click"/>
+              <Button Classes="keypill" Content="Alt+Tab" Click="KeyAltTab_Click"/>
+              <Button Classes="keypill" Content="任务管理器" Click="KeyTaskMgr_Click"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+      </StackPanel>
     </Grid>
   </Grid>
 </UserControl>

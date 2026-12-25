@@ -40,6 +40,7 @@ public partial class MobileShellView : UserControl
     {
         InitializeComponent();
         DeviceIdText.Text = _client.DeviceId;
+        FtpRootBox.Text = ResolveDefaultFtpDirectory();
 
         _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = msg);
         _client.SessionPending += (_, s) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = $"指纹 {s.SessionFingerprint} · 等待电脑端确认…");
@@ -281,6 +282,21 @@ public partial class MobileShellView : UserControl
     private async void KeyEsc_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x1B);
     private async void KeyWinD_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x5B, 0x44);
     private async void KeyAltTab_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x12, 0x09);
+    private async void KeyTaskMgr_Click(object? s, RoutedEventArgs e) => await SendKeyComboAsync(0x11, 0x10, 0x1B);
+
+    private void CollapseViewerHud_Click(object? s, RoutedEventArgs e)
+    {
+        ViewerTopHud.IsVisible = false;
+        ViewerBottomDock.IsVisible = false;
+        ViewerCollapsedPill.IsVisible = true;
+    }
+
+    private void ExpandViewerHud_Click(object? s, RoutedEventArgs e)
+    {
+        ViewerTopHud.IsVisible = true;
+        ViewerBottomDock.IsVisible = true;
+        ViewerCollapsedPill.IsVisible = false;
+    }
 
     private async Task SendKeyComboAsync(params int[] vks)
     {
@@ -351,11 +367,33 @@ public partial class MobileShellView : UserControl
     }
 
     // --- Tab 3: Phone FTP ---
+    private static string ResolveDefaultFtpDirectory()
+    {
+        var extDir = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath;
+        var baseDir = !string.IsNullOrWhiteSpace(extDir) ? Path.Combine(extDir, "shared") : Path.Combine(AppPaths.Current.ConfigDirectory, "ftp-shared");
+        try { Directory.CreateDirectory(baseDir); } catch { }
+        return baseDir;
+    }
+
+    private async void ChooseFtpRoot_Click(object? s, RoutedEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            { Title = "选择手机 FTP 共享目录", AllowMultiple = false });
+            if (folders.FirstOrDefault()?.TryGetLocalPath() is { } path)
+                FtpRootBox.Text = path;
+        }
+        catch (Exception ex) { FtpStateText.Text = ex.Message; }
+    }
+
     private async void StartFtp_Click(object? s, RoutedEventArgs e)
     {
         try
         {
-            var sharedDir = Path.Combine(AppPaths.Current.ConfigDirectory, "ftp-shared");
+            var sharedDir = string.IsNullOrWhiteSpace(FtpRootBox.Text) ? ResolveDefaultFtpDirectory() : FtpRootBox.Text.Trim();
+            FtpRootBox.Text = sharedDir;
             Directory.CreateDirectory(sharedDir);
             var options = new LocalFtpOptions(
                 sharedDir,
