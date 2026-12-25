@@ -40,6 +40,19 @@ public sealed class UdpHolePunchTransport : IAsyncDisposable
     public int BoundPort { get; private set; }
     public IPEndPoint? PublicEndPoint { get; private set; }
     public IPEndPoint? RemoteEndPoint => _remoteEndPoint;
+    public bool IsLanRemote => _remoteEndPoint is { } ep && IsPrivateOrLoopback(ep.Address);
+
+    private static bool IsPrivateOrLoopback(IPAddress address)
+    {
+        var ip = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        if (IPAddress.IsLoopback(ip)) return true;
+        if (ip.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = ip.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168);
+        }
+        return ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal;
+    }
 
     public event EventHandler<byte[]>? FrameReceived;
     public event EventHandler? Connected;

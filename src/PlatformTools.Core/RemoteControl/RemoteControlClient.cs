@@ -361,7 +361,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
             catch
             {
                 ActivePathMode = _udpP2p is { IsConnected: true } ? ConnectionPathMode.Direct : ConnectionPathMode.Relayed;
-                ActivePathDetail = _udpP2p is { IsConnected: true } ? "公网 UDP 直连" : "中继";
+                ActivePathDetail = _udpP2p is { IsConnected: true } u ? (u.IsLanRemote ? "局域网 UDP 直连" : "公网 UDP 直连") : "中继";
                 TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
             }
         }
@@ -530,7 +530,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 if (_lanDirect is not { IsConnected: true })
                 {
                     ActivePathMode = ConnectionPathMode.Direct;
-                    ActivePathDetail = "公网 UDP 直连";
+                    ActivePathDetail = udp.IsLanRemote ? "局域网 UDP 直连" : "公网 UDP 直连";
                     TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
                     StateChanged?.Invoke(this, EventArgs.Empty);
                 }
