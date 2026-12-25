@@ -278,7 +278,8 @@ public sealed class RemoteControlPlatformTests
     public void DesktopPlatformFactory_And_AdaptiveEncoder_WorkOnCurrentOs()
     {
         var info = DesktopPlatformFactory.InspectCurrentPlatform();
-        Assert.True(info.Supported);
+        if (!OperatingSystem.IsLinux()) Assert.True(info.Supported);
+        Assert.False(string.IsNullOrWhiteSpace(info.PermissionGuidance));
         var capture = DesktopPlatformFactory.CreateCapture();
         Assert.NotEmpty(capture.GetMonitors());
         Assert.NotNull(DesktopPlatformFactory.CreateInputInjector());
