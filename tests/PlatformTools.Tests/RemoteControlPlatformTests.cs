@@ -614,4 +614,20 @@ public sealed class RemoteControlPlatformTests
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public void RemoteBinaryFrame_PackAckAndInput_RoundTripsCorrectly()
+    {
+        var ackBytes = RemoteBinaryFrame.PackAck(42);
+        Assert.Equal(8, ackBytes.Length);
+        Assert.True(RemoteBinaryFrame.TryUnpackAck(ackBytes, out var seq));
+        Assert.Equal(42u, seq);
+        Assert.False(RemoteBinaryFrame.TryUnpackInput(ackBytes, out _));
+
+        const string sampleJson = """{"Kind":0,"X":0.5,"Y":0.25}""";
+        var inputBytes = RemoteBinaryFrame.PackInput(sampleJson);
+        Assert.True(RemoteBinaryFrame.TryUnpackInput(inputBytes, out var unpackedJson));
+        Assert.Equal(sampleJson, unpackedJson);
+        Assert.False(RemoteBinaryFrame.TryUnpackAck(inputBytes, out _));
+    }
 }

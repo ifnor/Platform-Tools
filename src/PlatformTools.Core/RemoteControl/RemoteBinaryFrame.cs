@@ -66,6 +66,42 @@ public static class RemoteBinaryFrame
         frame = new ParsedFrame(sessionId, width, height, flags, sequence, payload);
         return true;
     }
+
+    private static readonly byte[] AckMagic = "PTMA"u8.ToArray();
+    private static readonly byte[] InputMagic = "PTMI"u8.ToArray();
+
+    public static byte[] PackAck(uint sequence)
+    {
+        var buf = new byte[8];
+        AckMagic.CopyTo(buf, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(4, 4), sequence);
+        return buf;
+    }
+
+    public static bool TryUnpackAck(ReadOnlySpan<byte> packet, out uint sequence)
+    {
+        sequence = 0;
+        if (packet.Length != 8 || !packet[..4].SequenceEqual(AckMagic)) return false;
+        sequence = BinaryPrimitives.ReadUInt32LittleEndian(packet.Slice(4, 4));
+        return true;
+    }
+
+    public static byte[] PackInput(string inputJson)
+    {
+        var bytes = Encoding.UTF8.GetBytes(inputJson);
+        var buf = new byte[4 + bytes.Length];
+        InputMagic.CopyTo(buf, 0);
+        bytes.CopyTo(buf, 4);
+        return buf;
+    }
+
+    public static bool TryUnpackInput(ReadOnlySpan<byte> packet, out string inputJson)
+    {
+        inputJson = "";
+        if (packet.Length < 5 || !packet[..4].SequenceEqual(InputMagic)) return false;
+        inputJson = Encoding.UTF8.GetString(packet[4..]);
+        return true;
+    }
 }
 
 /// <summary>

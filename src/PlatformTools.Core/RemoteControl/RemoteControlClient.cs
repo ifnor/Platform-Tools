@@ -324,10 +324,11 @@ public sealed class RemoteControlClient : IAsyncDisposable
     {
         if (Session is not { IsAuthenticated: true, IsRevoked: false } session) return;
 
-        // Backpressure: drop stale frames if 2+ frames are still unacknowledged, unless >2s elapsed (lost ACK recovery).
-        if (Volatile.Read(ref _inFlightFrames) >= 2)
+        // Backpressure: allow 3 in-flight frames on Direct P2P (2 on relay), dropping stale frames otherwise.
+        var maxInFlight = ActivePathMode == ConnectionPathMode.Direct ? 3 : 2;
+        if (Volatile.Read(ref _inFlightFrames) >= maxInFlight)
         {
-            if (DateTimeOffset.UtcNow - _lastFrameSentAt < TimeSpan.FromSeconds(2))
+            if (DateTimeOffset.UtcNow - _lastFrameSentAt < TimeSpan.FromSeconds(1.5))
                 return;
             Interlocked.Exchange(ref _inFlightFrames, 0);
         }
@@ -393,6 +394,12 @@ public sealed class RemoteControlClient : IAsyncDisposable
             var encrypted = cipher.Encrypt(Encoding.UTF8.GetBytes(json), Encoding.UTF8.GetBytes("input:" + session.SessionId));
             json = "e2ee:" + Convert.ToBase64String(encrypted);
         }
+
+        // Send input directly over LAN/UDP P2P when connected to avoid cloud relay latency!
+        var directPacket = RemoteBinaryFrame.PackInput(json);
+        if (await TrySendDirectAsync(directPacket, ct))
+            return;
+
         await SendAsync(new SignalingMessage
         {
             Type = "input_event",
@@ -475,6 +482,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
         {
             if (_lanDirect is { } prev) await prev.DisposeAsync();
             var direct = new LanDirectTransport();
+            direct.FrameReceived += (_, bytes) => HandleBinaryFrame(bytes);
             direct.Connected += (_, _) =>
             {
                 ActivePathMode = ConnectionPathMode.Direct;
@@ -643,6 +651,16 @@ public sealed class RemoteControlClient : IAsyncDisposable
 
     private void HandleBinaryFrame(ReadOnlySpan<byte> packet)
     {
+        if (RemoteBinaryFrame.TryUnpackAck(packet, out var ackSeq))
+        {
+            HandleFrameAck(ackSeq);
+            return;
+        }
+        if (RemoteBinaryFrame.TryUnpackInput(packet, out var directInputJson))
+        {
+            HandleInputJson(directInputJson);
+            return;
+        }
         if (Session is null || !RemoteBinaryFrame.TryUnpack(packet, out var frame) || frame is null) return;
         if (!string.Equals(frame.SessionId, Session.SessionId, StringComparison.Ordinal)) return;
 
@@ -659,12 +677,75 @@ public sealed class RemoteControlClient : IAsyncDisposable
         if (Session.TryAcceptFrame(gateFrame))
             FrameReceived?.Invoke(this, new EncodedRemoteFrame(frame.Width, frame.Height, encoding, payload));
 
-        _ = SendAsync(new SignalingMessage
+        // Send frame ACK over Direct P2P when connected (sub-5ms on LAN instead of cloud relay RTT!)
+        var seq = frame.Sequence;
+        var sid = Session.SessionId;
+        _ = SendAckFastAsync(sid, seq);
+    }
+
+    private async Task SendAckFastAsync(string sessionId, uint sequence)
+    {
+        if (await TrySendDirectAsync(RemoteBinaryFrame.PackAck(sequence), CancellationToken.None))
+            return;
+        await SendAsync(new SignalingMessage
         {
             Type = "frame_ack",
-            SessionId = Session.SessionId,
-            Sequence = frame.Sequence
+            SessionId = sessionId,
+            Sequence = sequence
         }, CancellationToken.None);
+    }
+
+    private async Task<bool> TrySendDirectAsync(byte[] packet, CancellationToken ct)
+    {
+        if (_lanDirect is { IsConnected: true } direct)
+        {
+            try { await direct.SendFrameAsync(packet, ct); return true; }
+            catch { }
+        }
+        if (_udpP2p is { IsConnected: true } udp)
+        {
+            try { await udp.SendFrameAsync(packet, ct); return true; }
+            catch { }
+        }
+        return false;
+    }
+
+    private void HandleFrameAck(uint sequence)
+    {
+        if (Interlocked.Decrement(ref _inFlightFrames) < 0)
+            Interlocked.Exchange(ref _inFlightFrames, 0);
+        if (_sentAt.TryRemove(sequence, out var sent))
+        {
+            RttMs = Math.Max(1, (int)(DateTimeOffset.UtcNow - sent).TotalMilliseconds);
+            AdaptiveQualityOffset = ActivePathMode == ConnectionPathMode.Direct
+                ? 10
+                : (RttMs > 300 ? -12 : RttMs > 180 ? -6 : 0);
+            TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+        }
+        if (_sentAt.Count > 32)
+        {
+            var cutoff = DateTimeOffset.UtcNow.AddSeconds(-5);
+            foreach (var kv in _sentAt)
+                if (kv.Value < cutoff) _sentAt.TryRemove(kv.Key, out _);
+        }
+    }
+
+    private void HandleInputJson(string inputJson)
+    {
+        if (Session is null) return;
+        if (inputJson.StartsWith("e2ee:", StringComparison.Ordinal))
+        {
+            if (_cipher is not { IsReady: true } cipher) return;
+            try
+            {
+                var plain = cipher.Decrypt(Convert.FromBase64String(inputJson[5..]), Encoding.UTF8.GetBytes("input:" + Session.SessionId));
+                inputJson = Encoding.UTF8.GetString(plain);
+            }
+            catch { return; }
+        }
+        var ev = JsonSerializer.Deserialize<RemoteInputEvent>(inputJson);
+        if (ev is not null && Session.TryAcceptInput(ev))
+            InputReceived?.Invoke(this, ev);
     }
 
     private void HandleMessage(SignalingMessage msg)
@@ -773,22 +854,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 }
                 break;
             case "frame_ack":
-                if (Interlocked.Decrement(ref _inFlightFrames) < 0)
-                    Interlocked.Exchange(ref _inFlightFrames, 0);
-                if (_sentAt.TryRemove(msg.Sequence, out var sent))
-                {
-                    RttMs = Math.Max(1, (int)(DateTimeOffset.UtcNow - sent).TotalMilliseconds);
-                    AdaptiveQualityOffset = ActivePathMode == ConnectionPathMode.Direct
-                        ? 10
-                        : (RttMs > 300 ? -12 : RttMs > 180 ? -6 : 0);
-                    TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
-                }
-                if (_sentAt.Count > 32)
-                {
-                    var cutoff = DateTimeOffset.UtcNow.AddSeconds(-5);
-                    foreach (var kv in _sentAt)
-                        if (kv.Value < cutoff) _sentAt.TryRemove(kv.Key, out _);
-                }
+                HandleFrameAck(msg.Sequence);
                 break;
             case "mode_sync":
                 if (Session is null) break;
@@ -825,21 +891,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
                     FrameReceived?.Invoke(this, new EncodedRemoteFrame(msg.FrameWidth, msg.FrameHeight, encoding, payload));
                 break;
             case "input_event":
-                if (Session is null || msg.InputEventJson is null) break;
-                var inputJson = msg.InputEventJson;
-                if (inputJson.StartsWith("e2ee:", StringComparison.Ordinal))
-                {
-                    if (_cipher is not { IsReady: true } cipher) break;
-                    try
-                    {
-                        var plain = cipher.Decrypt(Convert.FromBase64String(inputJson[5..]), Encoding.UTF8.GetBytes("input:" + Session.SessionId));
-                        inputJson = Encoding.UTF8.GetString(plain);
-                    }
-                    catch { break; }
-                }
-                var ev = JsonSerializer.Deserialize<RemoteInputEvent>(inputJson);
-                if (ev is not null && Session.TryAcceptInput(ev))
-                    InputReceived?.Invoke(this, ev);
+                if (msg.InputEventJson is not null)
+                    HandleInputJson(msg.InputEventJson);
                 break;
             case "session_revoked":
                 _ = StopSessionAsync("会话已被对端撤销。");

@@ -488,10 +488,12 @@ public partial class RemoteControlView : UserControl
         var ct = _captureCts.Token;
         _ = Task.Run(async () =>
         {
+            var sw = new System.Diagnostics.Stopwatch();
             while (!ct.IsCancellationRequested && _client.Session is { IsAuthenticated: true, IsRevoked: false } session)
             {
                 try
                 {
+                    sw.Restart();
                     var maxWidth = _client.ActivePathMode == ConnectionPathMode.Direct
                         ? 2560
                         : (session.Permissions.BitrateKbps >= 4000 ? 1920 : 1280);
@@ -504,8 +506,9 @@ public partial class RemoteControlView : UserControl
                         var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset + tileBoost + directBoost);
                         await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
                     }
-                    var delayMs = Math.Max(30, 1000 / Math.Max(1, session.Permissions.TargetFps));
-                    await Task.Delay(delayMs, ct);
+                    var targetIntervalMs = Math.Max(16, 1000 / Math.Max(1, session.Permissions.TargetFps));
+                    var remaining = targetIntervalMs - (int)sw.ElapsedMilliseconds;
+                    if (remaining > 2) await Task.Delay(remaining, ct);
                 }
                 catch (OperationCanceledException) { break; }
                 catch { await Task.Delay(250, ct); }

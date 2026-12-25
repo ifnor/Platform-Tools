@@ -86,7 +86,7 @@ public partial class MobileShellView : UserControl
             var e2ee = _client.IsE2eeReady ? "E2EE · " : "";
             ViewerTelemetryText.Text = t.RttMs > 0 ? $"{e2ee}{_client.ActivePathDetail} · {t.RttMs} ms" : $"{e2ee}{_client.ActivePathDetail}";
         });
-        _client.FrameReceived += (_, frame) => Dispatcher.UIThread.Post(() => RenderFrame(frame));
+        _client.FrameReceived += (_, frame) => OnFrameReceivedBackground(frame);
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             RemoteViewerOverlay.IsVisible = false;
@@ -159,32 +159,57 @@ public partial class MobileShellView : UserControl
         RemoteStatusText.Text = "会话已断开。";
     }
 
-    private void RenderFrame(EncodedRemoteFrame encoded)
+    private EncodedRemoteFrame? _pendingFrame;
+    private int _decodingFrame;
+
+    private void OnFrameReceivedBackground(EncodedRemoteFrame encoded)
     {
-        _frameWidth = Math.Max(1, encoded.Width);
-        _frameHeight = Math.Max(1, encoded.Height);
-        if (string.Equals(encoded.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
+        System.Threading.Interlocked.Exchange(ref _pendingFrame, encoded);
+        if (System.Threading.Interlocked.Exchange(ref _decodingFrame, 1) != 0) return;
+
+        Task.Run(() =>
         {
-            using var ms = new MemoryStream(encoded.Payload, writable: false);
-            var next = new Bitmap(ms);
-            var old = _decodedBitmap;
-            _decodedBitmap = next;
-            RemoteCanvas.Source = next;
-            old?.Dispose();
-        }
-        else
-        {
-            var bgra = FrameCodec.DecompressBgra(encoded.Payload, encoded.Width * encoded.Height * 4);
-            if (_reusableBgra is null || _reusableBgra.PixelSize.Width != encoded.Width || _reusableBgra.PixelSize.Height != encoded.Height)
+            try
             {
-                _reusableBgra?.Dispose();
-                _reusableBgra = new WriteableBitmap(new PixelSize(encoded.Width, encoded.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-                RemoteCanvas.Source = _reusableBgra;
+                while (System.Threading.Interlocked.Exchange(ref _pendingFrame, null) is { } nextFrame)
+                {
+                    if (string.Equals(nextFrame.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var ms = new MemoryStream(nextFrame.Payload, writable: false);
+                        var bmp = new Bitmap(ms);
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            _frameWidth = Math.Max(1, nextFrame.Width);
+                            _frameHeight = Math.Max(1, nextFrame.Height);
+                            var old = _decodedBitmap;
+                            _decodedBitmap = bmp;
+                            RemoteCanvas.Source = bmp;
+                            old?.Dispose();
+                        });
+                    }
+                    else
+                    {
+                        var bgra = FrameCodec.DecompressBgra(nextFrame.Payload, nextFrame.Width * nextFrame.Height * 4);
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            _frameWidth = Math.Max(1, nextFrame.Width);
+                            _frameHeight = Math.Max(1, nextFrame.Height);
+                            if (_reusableBgra is null || _reusableBgra.PixelSize.Width != nextFrame.Width || _reusableBgra.PixelSize.Height != nextFrame.Height)
+                            {
+                                _reusableBgra?.Dispose();
+                                _reusableBgra = new WriteableBitmap(new PixelSize(nextFrame.Width, nextFrame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+                                RemoteCanvas.Source = _reusableBgra;
+                            }
+                            using (var fb = _reusableBgra.Lock())
+                                Marshal.Copy(bgra, 0, fb.Address, Math.Min(bgra.Length, fb.RowBytes * fb.Size.Height));
+                            RemoteCanvas.InvalidateVisual();
+                        });
+                    }
+                }
             }
-            using (var fb = _reusableBgra.Lock())
-                Marshal.Copy(bgra, 0, fb.Address, Math.Min(bgra.Length, fb.RowBytes * fb.Size.Height));
-            RemoteCanvas.InvalidateVisual();
-        }
+            catch { }
+            finally { System.Threading.Interlocked.Exchange(ref _decodingFrame, 0); }
+        });
     }
 
     private void DisposeBitmaps()
