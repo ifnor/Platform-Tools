@@ -45,7 +45,7 @@ public static class AndroidAppUpdater
                 var plus = info.IndexOf('+');
                 return plus > 0 ? info[..plus] : info;
             }
-            return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.3.20";
+            return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.3.21";
         }
     }
 

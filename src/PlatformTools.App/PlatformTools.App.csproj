@@ -7,7 +7,7 @@
     <ApplicationIcon>../../assets/platform-tools.ico</ApplicationIcon>
     <AssemblyName>PlatformTools</AssemblyName>
     <RootNamespace>PlatformTools.App</RootNamespace>
-    <Version>0.3.20</Version>
+    <Version>0.3.21</Version>
     <Product>Platform Tools</Product>
     <Description>Beginner-friendly Cloudflare Tunnel desktop client</Description>
     <PublishSingleFile>true</PublishSingleFile>

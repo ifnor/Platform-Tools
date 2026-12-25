@@ -170,7 +170,7 @@
               </StackPanel>
 
               <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
-                <TextBlock x:Name="AppVersionText" Text="Platform Tools Android · v0.3.20 · E2EE + P2P" Classes="muted" FontSize="12"/>
+                <TextBlock x:Name="AppVersionText" Text="Platform Tools Android · v0.3.21 · E2EE + P2P" Classes="muted" FontSize="12"/>
               </Border>
             </StackPanel>
           </Border>
