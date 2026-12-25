@@ -83,6 +83,7 @@ public static class LocalizationService
         ["随应用启动自动运行此服务"]="Automatically start this service on app launch",
         ["保存密码"]="Save passcode", ["自适应"]="Fit", ["截屏"]="Screenshot",
         ["固定访问密码（仅保存加盐哈希；控制端输入同样密码可免确认直连）"]="Fixed passcode (stored as salted hash; allows unattended direct connect)",
+        ["使用长期配对码（固定不变，断开后仍可用）"]="Use permanent pairing code (stays valid after disconnect)",
         [".ptlink 文件关联"]=".ptlink file association", ["为当前用户注册双击 .ptlink 直接打开（便携版适用）"]="Register double-click .ptlink opening for the current user (portable builds)", ["注册双击关联"]="Register association",
         ["配置本地监听来源、协议类型与 Cloudflare 发布方式"]="Configure local listener source, protocol, and Cloudflare publishing", ["检查、安装与启停系统 SSH / RDP 或本地 FTP 服务"]="Inspect, install, start, or stop OS SSH / RDP or local FTP services", ["本地 FTP 服务"]="Local FTP service",
         ["简单 · 安全 · 连接世界"]="Simple · Secure · Connected", ["Cloudflare 就绪"]="Cloudflare ready",

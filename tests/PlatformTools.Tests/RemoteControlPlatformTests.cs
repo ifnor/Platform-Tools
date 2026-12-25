@@ -564,4 +564,54 @@ public sealed class RemoteControlPlatformTests
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public async Task RemoteSignaling_NotifiesPeerOnAbruptDisconnect_AndSupportsPermanentPairingCode()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var server = new RemoteSignalingServer();
+            await server.StartAsync(System.Net.IPAddress.Loopback, 0);
+            var wsUrl = server.WebSocketUri.ToString();
+
+            await using var host = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "h")));
+            var codeTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var firstIncoming = new TaskCompletionSource<IncomingPairingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hostEnded = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.PairingCodeCreated += (_, c) => codeTcs.TrySetResult(c);
+            host.IncomingPairingRequested += (_, req) => firstIncoming.TrySetResult(req);
+            host.SessionEnded += (_, reason) => hostEnded.TrySetResult(reason);
+
+            await host.CreatePairingCodeAsync(wsUrl, permanent: true, preferredCode: "PERM9988");
+            Assert.Equal("PERM9988", await codeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            // Controller 1 pairs and then abruptly disconnects
+            var ctrl1 = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "c1")));
+            var ctrl1Auth = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            ctrl1.SessionAuthorized += (_, _) => ctrl1Auth.TrySetResult(true);
+            await ctrl1.RequestPairingAsync(wsUrl, "PERM9988", new RemoteSessionPermissions());
+            var req1 = await firstIncoming.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await host.AcceptPairingAsync(req1.SessionId, req1.SessionFingerprint, new RemoteSessionPermissions());
+            Assert.True(await ctrl1Auth.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            await ctrl1.DisposeAsync();
+            var reason = await hostEnded.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.False(string.IsNullOrWhiteSpace(reason));
+
+            // Host re-registers permanent code; Controller 2 can reuse the exact same permanent code
+            var secondIncoming = new TaskCompletionSource<IncomingPairingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            host.IncomingPairingRequested += (_, req) => secondIncoming.TrySetResult(req);
+            await host.CreatePairingCodeAsync(wsUrl, permanent: true, preferredCode: "PERM9988");
+
+            await using var ctrl2 = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(Path.Combine(root, "c2")));
+            await ctrl2.RequestPairingAsync(wsUrl, "PERM9988", new RemoteSessionPermissions());
+            var req2 = await secondIncoming.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.NotEqual(req1.SessionId, req2.SessionId);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }

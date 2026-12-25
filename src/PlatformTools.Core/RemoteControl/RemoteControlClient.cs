@@ -122,10 +122,15 @@ public sealed class RemoteControlClient : IAsyncDisposable
         _ = HeartbeatLoopAsync(_socket, _heartbeatCts.Token);
     }
 
-    public async Task CreatePairingCodeAsync(string signalingUrl, CancellationToken ct = default)
+    public async Task CreatePairingCodeAsync(string signalingUrl, bool permanent = false, string? preferredCode = null, CancellationToken ct = default)
     {
         await ConnectSignalingAsync(signalingUrl, ct);
-        await SendAsync(new SignalingMessage { Type = "create_pairing" }, ct);
+        await SendAsync(new SignalingMessage
+        {
+            Type = "create_pairing",
+            PermanentPairing = permanent,
+            PairingCode = permanent ? preferredCode : null
+        }, ct);
     }
 
     public async Task RequestPairingAsync(string signalingUrl, string pairingCode, RemoteSessionPermissions permissions, string? unattendedPasscode = null, CancellationToken ct = default)

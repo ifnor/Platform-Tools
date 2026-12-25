@@ -157,4 +157,5 @@ public sealed record SignalingMessage
     public string? AudioPayloadBase64 { get; init; }
     public int AudioSampleRate { get; init; }
     public int AudioChannels { get; init; }
+    public bool PermanentPairing { get; init; }
 }

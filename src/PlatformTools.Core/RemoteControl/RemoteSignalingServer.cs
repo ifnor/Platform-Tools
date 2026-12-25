@@ -38,7 +38,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         public DateTimeOffset LastHeartbeat { get; set; } = DateTimeOffset.UtcNow;
     }
 
-    private sealed record PairingTicket(string Code, string HostDeviceId, string HostPublicKey, DateTimeOffset ExpiresAt);
+    private sealed record PairingTicket(string Code, string HostDeviceId, string HostPublicKey, DateTimeOffset ExpiresAt, bool Permanent = false);
 
     private sealed class RelaySession(string sessionId, string hostId, string hostKey, string controllerId, string controllerKey, DateTimeOffset expiresAt)
     {
@@ -73,7 +73,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         });
 
         var app = builder.Build();
-        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
         app.Map("/ws", HandleWebSocketAsync);
         app.MapGet("/healthz", () => Results.Ok(new { status = "ok", devices = _devices.Count, sessions = _sessions.Count }));
         await app.StartAsync(ct);
@@ -149,7 +149,37 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         finally
         {
             if (current is not null)
+            {
                 _devices.TryRemove(new KeyValuePair<string, RegisteredDevice>(current.DeviceId, current));
+                await NotifyPeerDisconnectAsync(current.DeviceId);
+            }
+        }
+    }
+
+    private async Task NotifyPeerDisconnectAsync(string disconnectedDeviceId)
+    {
+        foreach (var kv in _sessions)
+        {
+            var session = kv.Value;
+            if (session.Revoked) continue;
+            if (session.HostDeviceId != disconnectedDeviceId && session.ControllerDeviceId != disconnectedDeviceId)
+                continue;
+            session.Revoked = true;
+            session.Authorized = false;
+            var peerId = session.HostDeviceId == disconnectedDeviceId ? session.ControllerDeviceId : session.HostDeviceId;
+            if (_devices.TryGetValue(peerId, out var peer) && peer.Socket.State == WebSocketState.Open)
+            {
+                try
+                {
+                    await SendAsync(peer, new SignalingMessage
+                    {
+                        Type = "session_revoked",
+                        SessionId = session.SessionId,
+                        Reason = "对端已断开连接。"
+                    }, CancellationToken.None);
+                }
+                catch { }
+            }
         }
     }
 
@@ -189,9 +219,14 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
 
             case "create_pairing":
             {
-                var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToUpperInvariant();
-                _pairings[code] = new PairingTicket(code, sender.DeviceId, sender.PublicKey, DateTimeOffset.UtcNow.AddMinutes(5));
-                await SendAsync(sender, new SignalingMessage { Type = "pairing_created", PairingCode = code }, ct);
+                var permanent = msg.PermanentPairing;
+                var preferred = (msg.PairingCode ?? "").Trim().ToUpperInvariant();
+                var code = permanent && preferred.Length is >= 6 and <= 16 && preferred.All(char.IsAsciiLetterOrDigit)
+                    ? preferred
+                    : Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToUpperInvariant();
+                var expires = permanent ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow.AddMinutes(5);
+                _pairings[code] = new PairingTicket(code, sender.DeviceId, sender.PublicKey, expires, permanent);
+                await SendAsync(sender, new SignalingMessage { Type = "pairing_created", PairingCode = code, PermanentPairing = permanent }, ct);
                 break;
             }
 
@@ -202,12 +237,15 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
                     await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Rate limited due to failed pairing attempts." }, ct);
                     break;
                 }
-                if (string.IsNullOrWhiteSpace(msg.PairingCode) || !_pairings.TryRemove(msg.PairingCode.Trim().ToUpperInvariant(), out var ticket) || ticket.ExpiresAt < DateTimeOffset.UtcNow)
+                var lookupCode = (msg.PairingCode ?? "").Trim().ToUpperInvariant();
+                if (string.IsNullOrWhiteSpace(lookupCode) || !_pairings.TryGetValue(lookupCode, out var ticket) || ticket.ExpiresAt < DateTimeOffset.UtcNow)
                 {
                     RecordFailedPairing(sender.DeviceId);
                     await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Invalid or expired pairing code." }, ct);
                     break;
                 }
+                if (!ticket.Permanent)
+                    _pairings.TryRemove(lookupCode, out _);
                 if (!_devices.TryGetValue(ticket.HostDeviceId, out var host))
                 {
                     await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Host device is offline." }, ct);

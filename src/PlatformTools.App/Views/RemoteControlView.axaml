@@ -68,6 +68,8 @@
               <Button x:Name="GeneratePairingButton" Grid.Column="1" Classes="secondary" Content="生成配对码" Click="GeneratePairing_Click"/>
             </Grid>
 
+            <CheckBox x:Name="PermanentPairingBox" Content="使用长期配对码（固定不变，断开后仍可用）" FontSize="12"/>
+
             <Grid ColumnDefinitions="*,8,*">
               <Button x:Name="CopyShareCodeButton" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                       Content="复制分享码" Click="CopyShareCode_Click" IsEnabled="False"/>

@@ -29,6 +29,7 @@ public partial class RemoteControlView : UserControl
     private IncomingPairingRequest? _pendingIncoming;
     private int _selectedMonitorIndex;
     private int _knownMonitorCount = 1;
+    private bool _wasHosting;
 
     public bool HasActive => _signalingHost.IsRunning || _client.HasActiveSession;
 
@@ -41,6 +42,14 @@ public partial class RemoteControlView : UserControl
         BitrateSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) BitrateValueText.Text = $"{(int)BitrateSlider.Value} kbps"; };
         FpsSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) FpsValueText.Text = $"{(int)FpsSlider.Value} FPS"; };
         AllowClipboardBox.IsCheckedChanged += (_, _) => UpdateSessionUi();
+        PermanentPairingBox.IsChecked = AppSettingsService.Current.Settings.PermanentPairingEnabled;
+        if (PermanentPairingBox.IsChecked == true && !string.IsNullOrWhiteSpace(AppSettingsService.Current.Settings.PermanentPairingCode))
+            HostPairingCodeBox.Text = AppSettingsService.Current.Settings.PermanentPairingCode;
+        PermanentPairingBox.IsCheckedChanged += (_, _) =>
+        {
+            AppSettingsService.Current.Settings.PermanentPairingEnabled = PermanentPairingBox.IsChecked == true;
+            AppSettingsService.Current.Save();
+        };
         LoadUnattendedSettings();
         UnattendedSwitch.IsCheckedChanged += (_, _) =>
         {
@@ -63,8 +72,14 @@ public partial class RemoteControlView : UserControl
         _client.PairingCodeCreated += (_, code) => Dispatcher.UIThread.Post(() =>
         {
             HostPairingCodeBox.Text = code;
+            if (PermanentPairingBox.IsChecked == true)
+            {
+                AppSettingsService.Current.Settings.PermanentPairingCode = code;
+                AppSettingsService.Current.Save();
+            }
             UpdateSessionUi();
-            SessionStatusText.Text = $"本机配对码已生成（设备 ID: {_client.DeviceId}），可复制分享码或导出 .ptlink 发给控制端。";
+            var kind = PermanentPairingBox.IsChecked == true ? "长期配对码" : "一次性配对码";
+            SessionStatusText.Text = $"{kind}已就绪（设备 ID: {_client.DeviceId}），可复制分享码或导出 .ptlink 发给控制端。";
         });
         _client.IncomingPairingRequested += (_, req) => Dispatcher.UIThread.Post(async () =>
         {
@@ -87,6 +102,7 @@ public partial class RemoteControlView : UserControl
         {
             if (_client.Role == RemoteSessionRole.Hosting)
             {
+                _wasHosting = true;
                 _selectedMonitorIndex = 0;
                 _changeDetector.Reset();
                 var monitors = _capture.GetMonitors();
@@ -151,8 +167,10 @@ public partial class RemoteControlView : UserControl
         });
         _client.FileReceived += (_, info) => Dispatcher.UIThread.Post(() =>
             SessionStatusText.Text = $"已收到加密文件：{info.FileName} → {info.SavedPath}");
-        _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
+        _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(async () =>
         {
+            var wasHosting = _wasHosting;
+            _wasHosting = false;
             StopHostCaptureLoop();
             _inputBridge.ReleaseAllPressed();
             IncomingPairPanel.IsVisible = false;
@@ -162,6 +180,18 @@ public partial class RemoteControlView : UserControl
             PathStatusText.Text = "已停止";
             if (!string.IsNullOrWhiteSpace(reason) && reason != "stopped" && reason != "disposed")
                 SessionStatusText.Text = reason;
+
+            // Auto-refresh one-time pairing code (or re-register permanent code) after a host session ends
+            if (wasHosting && reason != "disposed" && !string.IsNullOrWhiteSpace(SignalingUrlBox.Text))
+            {
+                try
+                {
+                    var permanent = PermanentPairingBox.IsChecked == true;
+                    var preferred = permanent ? AppSettingsService.Current.Settings.PermanentPairingCode : null;
+                    await _client.CreatePairingCodeAsync(SignalingUrlBox.Text.Trim(), permanent, preferred);
+                }
+                catch { }
+            }
         });
 
         UpdateSessionUi();
@@ -268,7 +298,12 @@ public partial class RemoteControlView : UserControl
 
     private async void GeneratePairing_Click(object? sender, RoutedEventArgs e)
     {
-        try { await _client.CreatePairingCodeAsync(SignalingUrlBox.Text ?? ""); }
+        try
+        {
+            var permanent = PermanentPairingBox.IsChecked == true;
+            var preferred = permanent ? AppSettingsService.Current.Settings.PermanentPairingCode : null;
+            await _client.CreatePairingCodeAsync(SignalingUrlBox.Text ?? "", permanent, preferred);
+        }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
 
