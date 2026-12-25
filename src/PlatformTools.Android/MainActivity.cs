@@ -15,7 +15,7 @@ namespace PlatformTools.Android;
 [Activity(
     Label = "Platform Tools",
     Icon = "@mipmap/ic_launcher",
-    Theme = "@style/Theme.AppCompat.DayNight.NoActionBar",
+    Theme = "@style/PlatformToolsTheme",
     MainLauncher = true,
     LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.KeyboardHidden)]
@@ -42,6 +42,8 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (FilesDir?.AbsolutePath is { Length: > 0 } filesDir)
             System.Environment.SetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME", filesDir);
         base.OnCreate(savedInstanceState);
+        if (Window is { } win)
+            WindowCompat.SetDecorFitsSystemWindows(win, false);
         TryDispatchIntent(Intent);
     }
 

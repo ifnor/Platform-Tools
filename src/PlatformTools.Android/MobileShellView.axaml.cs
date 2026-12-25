@@ -51,6 +51,11 @@ public partial class MobileShellView : UserControl
         InitializeComponent();
         DeviceIdText.Text = _client.DeviceId;
         FtpRootBox.Text = ResolveDefaultFtpDirectory();
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets)
+                insets.DisplayEdgeToEdgePreference = true;
+        };
 
         _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = msg);
         _client.SessionPending += (_, s) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = $"指纹 {s.SessionFingerprint} · 等待电脑端确认…");
@@ -60,6 +65,7 @@ public partial class MobileShellView : UserControl
             StopRemoteButton.IsEnabled = true;
             ConnectRemoteButton.IsEnabled = false;
             RemoteViewerOverlay.IsVisible = true;
+            Background = new SolidColorBrush(Color.Parse("#070A0F"));
             ResetZoom();
             ApplyImmersiveMode(true);
             SetControlMode(s.Mode == RemoteControlMode.AllowControl);
@@ -82,6 +88,7 @@ public partial class MobileShellView : UserControl
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             RemoteViewerOverlay.IsVisible = false;
+            ClearValue(BackgroundProperty);
             _isLandscape = false;
             OrientationBtn.Content = "横屏";
             OrientationBtn.Classes.Set("active", false);
