@@ -778,7 +778,9 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 if (_sentAt.TryRemove(msg.Sequence, out var sent))
                 {
                     RttMs = Math.Max(1, (int)(DateTimeOffset.UtcNow - sent).TotalMilliseconds);
-                    AdaptiveQualityOffset = RttMs > 150 ? -20 : RttMs > 90 ? -10 : 0;
+                    AdaptiveQualityOffset = ActivePathMode == ConnectionPathMode.Direct
+                        ? 10
+                        : (RttMs > 300 ? -12 : RttMs > 180 ? -6 : 0);
                     TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
                 }
                 if (_sentAt.Count > 32)

@@ -492,12 +492,16 @@ public partial class RemoteControlView : UserControl
             {
                 try
                 {
-                    var frame = _capture.CaptureMonitor(_selectedMonitorIndex);
+                    var maxWidth = _client.ActivePathMode == ConnectionPathMode.Direct
+                        ? 2560
+                        : (session.Permissions.BitrateKbps >= 4000 ? 1920 : 1280);
+                    var frame = _capture.CaptureMonitor(_selectedMonitorIndex, maxWidth);
                     if (_changeDetector.ShouldSend(frame.BgraPixels, TimeSpan.FromSeconds(3)) && session.TryAcceptFrame(frame))
                     {
                         var dirtyTiles = _dirtyDetector.CountDirtyTiles(frame.BgraPixels, frame.Width, frame.Height);
                         var tileBoost = dirtyTiles is > 0 and <= 8 ? 5 : 0; // Crisp text when only a small region changed
-                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset + tileBoost);
+                        var directBoost = _client.ActivePathMode == ConnectionPathMode.Direct ? 8 : 0;
+                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset + tileBoost + directBoost);
                         await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
                     }
                     var delayMs = Math.Max(30, 1000 / Math.Max(1, session.Permissions.TargetFps));

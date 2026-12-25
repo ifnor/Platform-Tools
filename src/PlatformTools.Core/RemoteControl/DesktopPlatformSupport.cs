@@ -13,7 +13,7 @@ public sealed record LinuxDesktopEnvironment(bool Available, string Backend, boo
 public interface IDesktopCapture
 {
     MonitorBounds[] GetMonitors();
-    RemoteScreenFrame CaptureMonitor(int monitorIndex);
+    RemoteScreenFrame CaptureMonitor(int monitorIndex, int maxWidth = 1920);
 }
 
 public interface IInputInjector
@@ -301,7 +301,7 @@ public sealed class WindowsDesktopCapture : IDesktopCapture
         return monitorIndex >= 0 && monitorIndex < monitors.Length ? monitors[monitorIndex] : monitors[0];
     }
 
-    public RemoteScreenFrame CaptureMonitor(int monitorIndex)
+    public RemoteScreenFrame CaptureMonitor(int monitorIndex, int maxWidth = 1920)
     {
         var bounds = GetMonitorBounds(monitorIndex);
         if (!OperatingSystem.IsWindows())
@@ -309,9 +309,9 @@ public sealed class WindowsDesktopCapture : IDesktopCapture
 
         var srcW = Math.Max(1, bounds.Width);
         var srcH = Math.Max(1, bounds.Height);
-        // Downscale wide desktops to <= 1280px width to keep frame bandwidth responsive over relays.
-        var dstW = srcW > 1280 ? 1280 : srcW;
-        var dstH = Math.Max(1, (int)Math.Round(srcH * (dstW / (double)srcW)));
+        var capW = Math.Clamp(maxWidth, 640, 3840);
+        var dstW = srcW > capW ? capW : srcW;
+        var dstH = dstW == srcW ? srcH : Math.Max(1, (int)Math.Round(srcH * (dstW / (double)srcW)));
 
         var screenDc = GetDC(IntPtr.Zero);
         if (screenDc == IntPtr.Zero) throw new InvalidOperationException("Failed to acquire screen DC.");
@@ -320,8 +320,16 @@ public sealed class WindowsDesktopCapture : IDesktopCapture
         var oldBitmap = SelectObject(memDc, hBitmap);
         try
         {
-            SetStretchBltMode(memDc, 4 /* HALFTONE */);
-            StretchBlt(memDc, 0, 0, dstW, dstH, screenDc, bounds.Left, bounds.Top, srcW, srcH, 0x00CC0020 /* SRCCOPY */);
+            if (dstW == srcW && dstH == srcH)
+            {
+                BitBlt(memDc, 0, 0, dstW, dstH, screenDc, bounds.Left, bounds.Top, 0x00CC0020 /* SRCCOPY */);
+            }
+            else
+            {
+                SetStretchBltMode(memDc, 4 /* HALFTONE */);
+                SetBrushOrgEx(memDc, 0, 0, IntPtr.Zero);
+                StretchBlt(memDc, 0, 0, dstW, dstH, screenDc, bounds.Left, bounds.Top, srcW, srcH, 0x00CC0020 /* SRCCOPY */);
+            }
             var bmi = new BITMAPINFO
             {
                 bmiHeader = new BITMAPINFOHEADER
@@ -360,6 +368,8 @@ public sealed class WindowsDesktopCapture : IDesktopCapture
     [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr ho);
     [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr hdc, int mode);
+    [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr lppt);
+    [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, uint rop);
     [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr hdcDest, int xDest, int yDest, int wDest, int hDest, IntPtr hdcSrc, int xSrc, int ySrc, int wSrc, int hSrc, uint rop);
     [DllImport("gdi32.dll")] private static extern int GetDIBits(IntPtr hdc, IntPtr hbm, uint start, uint cLines, [Out] byte[] lpvBits, ref BITMAPINFO lpbmi, uint usage);
 

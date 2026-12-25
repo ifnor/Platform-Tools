@@ -80,11 +80,12 @@ public sealed class LinuxDesktopCapture : IDesktopCapture
         catch { return [new MonitorBounds(0, 0, 0, 1280, 720)]; }
     }
 
-    public RemoteScreenFrame CaptureMonitor(int monitorIndex)
+    public RemoteScreenFrame CaptureMonitor(int monitorIndex, int maxWidth = 1920)
     {
         var bounds = GetMonitors()[0];
-        var targetW = Math.Min(1280, bounds.Width);
-        var targetH = Math.Min(720, bounds.Height);
+        var capW = Math.Clamp(maxWidth, 640, 3840);
+        var targetW = Math.Min(capW, bounds.Width);
+        var targetH = targetW == bounds.Width ? bounds.Height : Math.Max(1, (int)Math.Round(bounds.Height * (targetW / (double)bounds.Width)));
         if (!OperatingSystem.IsLinux())
             return new RemoteScreenFrame(targetW, targetH, new byte[targetW * targetH * 4], DateTimeOffset.UtcNow);
         var env = LinuxDesktopSessionDetector.Detect();
@@ -266,11 +267,12 @@ public sealed class MacOsDesktopCapture : IDesktopCapture
         catch { return [new MonitorBounds(0, 0, 0, 1280, 720)]; }
     }
 
-    public RemoteScreenFrame CaptureMonitor(int monitorIndex)
+    public RemoteScreenFrame CaptureMonitor(int monitorIndex, int maxWidth = 1920)
     {
         var bounds = GetMonitors()[0];
-        var w = Math.Min(1280, bounds.Width);
-        var h = Math.Min(720, bounds.Height);
+        var capW = Math.Clamp(maxWidth, 640, 3840);
+        var w = Math.Min(capW, bounds.Width);
+        var h = w == bounds.Width ? bounds.Height : Math.Max(1, (int)Math.Round(bounds.Height * (w / (double)bounds.Width)));
         if (!OperatingSystem.IsMacOS())
             return new RemoteScreenFrame(w, h, new byte[w * h * 4], DateTimeOffset.UtcNow);
         try

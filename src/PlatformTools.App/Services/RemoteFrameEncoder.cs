@@ -12,7 +12,7 @@ namespace PlatformTools.App.Services;
 internal static class RemoteFrameEncoder
 {
     public static int QualityForBitrate(int bitrateKbps, int adaptiveOffset = 0) =>
-        Math.Clamp(35 + (bitrateKbps - 500) * 50 / 15500 + adaptiveOffset, 25, 85);
+        Math.Clamp(62 + (bitrateKbps - 500) * 30 / 15500 + adaptiveOffset, 45, 94);
 
     public static (string Encoding, byte[] Payload) Encode(RemoteScreenFrame frame, int bitrateKbps, int adaptiveQualityOffset = 0)
     {

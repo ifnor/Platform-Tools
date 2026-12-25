@@ -85,8 +85,8 @@ public sealed class RemoteControlPlatformTests
     [Fact]
     public void RemoteFrameEncoder_EncodesJpeg_AndMapsBitrateToQuality()
     {
-        Assert.Equal(35, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(500));
-        Assert.Equal(85, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(16000));
+        Assert.Equal(62, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(500));
+        Assert.Equal(92, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(16000));
         var frame = new RemoteScreenFrame(4, 4, new byte[4 * 4 * 4], DateTimeOffset.UtcNow);
         var (encoding, payload) = PlatformTools.App.Services.RemoteFrameEncoder.Encode(frame, 4000);
         Assert.Equal("jpeg", encoding);
@@ -283,7 +283,7 @@ public sealed class RemoteControlPlatformTests
         var capture = DesktopPlatformFactory.CreateCapture();
         Assert.NotEmpty(capture.GetMonitors());
         Assert.NotNull(DesktopPlatformFactory.CreateInputInjector());
-        Assert.Equal(25, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(500, -20));
+        Assert.Equal(45, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(500, -20));
     }
 
     [Fact]
