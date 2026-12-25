@@ -54,6 +54,21 @@ public sealed class MainActivity : AvaloniaMainActivity
             try
             {
                 WindowCompat.SetDecorFitsSystemWindows(win, !enabled);
+                win.DecorView.SetBackgroundColor(enabled
+                    ? global::Android.Graphics.Color.ParseColor("#070A0F")
+                    : global::Android.Graphics.Color.Transparent);
+#pragma warning disable CA1422
+                if (enabled)
+                {
+                    win.SetStatusBarColor(global::Android.Graphics.Color.Transparent);
+                    win.SetNavigationBarColor(global::Android.Graphics.Color.Transparent);
+                    win.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
+                }
+                else
+                {
+                    win.ClearFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
+                }
+#pragma warning restore CA1422
                 if (OperatingSystem.IsAndroidVersionAtLeast(28) && win.Attributes is { } attrs)
                 {
                     attrs.LayoutInDisplayCutoutMode = enabled
