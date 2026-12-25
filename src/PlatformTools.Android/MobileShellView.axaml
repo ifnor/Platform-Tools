@@ -212,9 +212,12 @@
 
     <!-- Full-Screen Modern Floating-HUD Remote Desktop Viewer Overlay -->
     <Grid x:Name="RemoteViewerOverlay" IsVisible="False" Background="#070A0F">
-      <!-- Full-bleed Remote Desktop Canvas -->
-      <Image x:Name="RemoteCanvas" Stretch="Uniform"
-             PointerPressed="Canvas_PointerPressed" PointerMoved="Canvas_PointerMoved" PointerReleased="Canvas_PointerReleased"/>
+      <!-- Full-bleed Pinch-to-Zoom Touch Canvas Host -->
+      <Grid x:Name="CanvasHost" Background="#070A0F" ClipToBounds="True"
+            PointerPressed="Canvas_PointerPressed" PointerMoved="Canvas_PointerMoved"
+            PointerReleased="Canvas_PointerReleased" PointerCaptureLost="Canvas_PointerCaptureLost">
+        <Image x:Name="RemoteCanvas" Stretch="Uniform" RenderTransformOrigin="0.5,0.5" IsHitTestVisible="False"/>
+      </Grid>
 
       <!-- Floating Top HUD Capsule (Expanded) -->
       <StackPanel x:Name="ViewerTopHud" VerticalAlignment="Top" HorizontalAlignment="Center" Margin="12,10,12,0" Spacing="8">
@@ -259,6 +262,7 @@
             <StackPanel Orientation="Horizontal" Spacing="6">
               <Button x:Name="TouchControlToggleBtn" Classes="keypill active" Content="控制中" Click="ToggleControl_Click"/>
               <Button x:Name="TouchModeToggleBtn" Classes="keypill" Content="直触" Click="ToggleTouchMode_Click"/>
+              <Button x:Name="ZoomResetBtn" Classes="keypill" Content="100%" Click="ResetZoom_Click"/>
               <Button Classes="keypill" Content="键盘" Click="ToggleIme_Click"/>
               <Button Classes="keypill" Content="右键" Click="RightClick_Click"/>
               <Button Classes="keypill" Content="滚轮↑" Click="WheelUp_Click"/>

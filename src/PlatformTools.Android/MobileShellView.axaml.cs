@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
@@ -34,9 +35,16 @@ public partial class MobileShellView : UserControl
     private bool _isLandscape;
     private bool _isImmersive = true;
     private bool _pointerDown;
+    private bool _isPinching;
     private Point _lastPointerPos;
     private double _cursorX = 0.5;
     private double _cursorY = 0.5;
+    private double _zoom = 1.0;
+    private double _panX;
+    private double _panY;
+    private double _lastPinchDist;
+    private Point _lastPinchMid;
+    private readonly Dictionary<int, Point> _activePointers = new();
 
     public MobileShellView()
     {
@@ -52,9 +60,8 @@ public partial class MobileShellView : UserControl
             StopRemoteButton.IsEnabled = true;
             ConnectRemoteButton.IsEnabled = false;
             RemoteViewerOverlay.IsVisible = true;
-            _isImmersive = true;
-            ImmersiveBtn.Classes.Set("active", true);
-            MainActivity.SetImmersiveFullscreen(true);
+            ResetZoom();
+            ApplyImmersiveMode(true);
             SetControlMode(s.Mode == RemoteControlMode.AllowControl);
             ViewerTelemetryText.Text = $"E2EE · {_client.ActivePathDetail}";
         });
@@ -76,10 +83,11 @@ public partial class MobileShellView : UserControl
         {
             RemoteViewerOverlay.IsVisible = false;
             _isLandscape = false;
-            _isImmersive = false;
             OrientationBtn.Content = "横屏";
-            MainActivity.SetImmersiveFullscreen(false);
+            OrientationBtn.Classes.Set("active", false);
+            ApplyImmersiveMode(false);
             MainActivity.SetLandscape(false);
+            ResetZoom();
             StopRemoteButton.IsEnabled = false;
             ConnectRemoteButton.IsEnabled = true;
             DisposeBitmaps();
@@ -198,8 +206,26 @@ public partial class MobileShellView : UserControl
 
     private async void Canvas_PointerPressed(object? s, PointerPressedEventArgs e)
     {
+        var pos = e.GetPosition(CanvasHost);
+        _activePointers[e.Pointer.Id] = pos;
+
+        if (_activePointers.Count >= 2)
+        {
+            // Entering two-finger pinch-to-zoom / pan
+            if (_pointerDown && !_trackpadMode && _allowControl)
+            {
+                await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 1));
+            }
+            _pointerDown = false;
+            _isPinching = true;
+            var pts = _activePointers.Values.Take(2).ToArray();
+            _lastPinchDist = Distance(pts[0], pts[1]);
+            _lastPinchMid = Midpoint(pts[0], pts[1]);
+            return;
+        }
+
         if (!_allowControl) return;
-        var pos = e.GetPosition(RemoteCanvas);
+        _isPinching = false;
         _pointerDown = true;
         _lastPointerPos = pos;
         if (!_trackpadMode && TryNormalize(pos, out var nx, out var ny))
@@ -212,15 +238,35 @@ public partial class MobileShellView : UserControl
 
     private async void Canvas_PointerMoved(object? s, PointerEventArgs e)
     {
+        var pos = e.GetPosition(CanvasHost);
+        if (_activePointers.ContainsKey(e.Pointer.Id))
+            _activePointers[e.Pointer.Id] = pos;
+
+        if (_isPinching && _activePointers.Count >= 2)
+        {
+            var pts = _activePointers.Values.Take(2).ToArray();
+            var dist = Distance(pts[0], pts[1]);
+            var mid = Midpoint(pts[0], pts[1]);
+            if (_lastPinchDist > 10 && dist > 10)
+            {
+                _zoom = Math.Clamp(_zoom * (dist / _lastPinchDist), 1.0, 4.0);
+            }
+            _panX += mid.X - _lastPinchMid.X;
+            _panY += mid.Y - _lastPinchMid.Y;
+            _lastPinchDist = dist;
+            _lastPinchMid = mid;
+            ApplyCanvasTransform();
+            return;
+        }
+
         if (!_allowControl || !_pointerDown) return;
-        var pos = e.GetPosition(RemoteCanvas);
-        var bounds = RemoteCanvas.Bounds;
+        var bounds = CanvasHost.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
 
         if (_trackpadMode)
         {
-            _cursorX = Math.Clamp(_cursorX + (pos.X - _lastPointerPos.X) / bounds.Width, 0, 1);
-            _cursorY = Math.Clamp(_cursorY + (pos.Y - _lastPointerPos.Y) / bounds.Height, 0, 1);
+            _cursorX = Math.Clamp(_cursorX + (pos.X - _lastPointerPos.X) / (bounds.Width * _zoom), 0, 1);
+            _cursorY = Math.Clamp(_cursorY + (pos.Y - _lastPointerPos.Y) / (bounds.Height * _zoom), 0, 1);
             _lastPointerPos = pos;
         }
         else if (TryNormalize(pos, out var nx, out var ny))
@@ -232,11 +278,17 @@ public partial class MobileShellView : UserControl
 
     private async void Canvas_PointerReleased(object? s, PointerReleasedEventArgs e)
     {
+        _activePointers.Remove(e.Pointer.Id);
+        if (_isPinching)
+        {
+            if (_activePointers.Count == 0) _isPinching = false;
+            return;
+        }
         if (!_allowControl || !_pointerDown) return;
         _pointerDown = false;
         if (_trackpadMode)
         {
-            var pos = e.GetPosition(RemoteCanvas);
+            var pos = e.GetPosition(CanvasHost);
             if (Math.Abs(pos.X - _lastPointerPos.X) < 8 && Math.Abs(pos.Y - _lastPointerPos.Y) < 8)
             {
                 await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 1));
@@ -249,18 +301,67 @@ public partial class MobileShellView : UserControl
         }
     }
 
-    private bool TryNormalize(Point pos, out double nx, out double ny)
+    private void Canvas_PointerCaptureLost(object? s, PointerCaptureLostEventArgs e)
     {
-        var bounds = RemoteCanvas.Bounds;
+        _activePointers.Remove(e.Pointer.Id);
+        if (_activePointers.Count == 0) { _isPinching = false; _pointerDown = false; }
+    }
+
+    private void ResetZoom_Click(object? s, RoutedEventArgs e) => ResetZoom();
+
+    private void ResetZoom()
+    {
+        _zoom = 1.0;
+        _panX = 0;
+        _panY = 0;
+        ApplyCanvasTransform();
+    }
+
+    private void ApplyCanvasTransform()
+    {
+        if (_zoom <= 1.02)
+        {
+            _zoom = 1.0;
+            _panX = 0;
+            _panY = 0;
+        }
+        else
+        {
+            var bounds = CanvasHost.Bounds;
+            var maxPanX = bounds.Width * (_zoom - 1.0) * 0.55;
+            var maxPanY = bounds.Height * (_zoom - 1.0) * 0.55;
+            _panX = Math.Clamp(_panX, -maxPanX, maxPanX);
+            _panY = Math.Clamp(_panY, -maxPanY, maxPanY);
+        }
+        var group = new TransformGroup();
+        group.Children.Add(new ScaleTransform(_zoom, _zoom));
+        group.Children.Add(new TranslateTransform(_panX, _panY));
+        RemoteCanvas.RenderTransform = group;
+        ZoomResetBtn.Content = $"{(int)Math.Round(_zoom * 100)}%";
+        ZoomResetBtn.Classes.Set("active", _zoom > 1.02);
+    }
+
+    private static double Distance(Point a, Point b) { var dx = a.X - b.X; var dy = a.Y - b.Y; return Math.Sqrt(dx * dx + dy * dy); }
+    private static Point Midpoint(Point a, Point b) => new((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5);
+
+    private bool TryNormalize(Point hostPos, out double nx, out double ny)
+    {
+        var bounds = CanvasHost.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0) { nx = ny = 0; return false; }
+        // Invert center-origin scale + pan transform back into unscaled CanvasHost coordinates
+        var cx = bounds.Width * 0.5;
+        var cy = bounds.Height * 0.5;
+        var unscaledX = (hostPos.X - cx - _panX) / _zoom + cx;
+        var unscaledY = (hostPos.Y - cy - _panY) / _zoom + cy;
+
         // Compute exact displayed image rect inside Uniform letterboxed Image control
         var scale = Math.Min(bounds.Width / _frameWidth, bounds.Height / _frameHeight);
         var imgW = _frameWidth * scale;
         var imgH = _frameHeight * scale;
         var offsetX = (bounds.Width - imgW) / 2.0;
         var offsetY = (bounds.Height - imgH) / 2.0;
-        nx = Math.Clamp((pos.X - offsetX) / imgW, 0, 1);
-        ny = Math.Clamp((pos.Y - offsetY) / imgH, 0, 1);
+        nx = Math.Clamp((unscaledX - offsetX) / imgW, 0, 1);
+        ny = Math.Clamp((unscaledY - offsetY) / imgH, 0, 1);
         return true;
     }
 
@@ -301,14 +402,21 @@ public partial class MobileShellView : UserControl
         OrientationBtn.Classes.Set("active", _isLandscape);
         MainActivity.SetLandscape(_isLandscape);
         if (_isLandscape && _isImmersive)
-            MainActivity.SetImmersiveFullscreen(true);
+            ApplyImmersiveMode(true);
     }
 
-    private void ToggleImmersive_Click(object? s, RoutedEventArgs e)
+    private void ToggleImmersive_Click(object? s, RoutedEventArgs e) => ApplyImmersiveMode(!_isImmersive);
+
+    private void ApplyImmersiveMode(bool enabled)
     {
-        _isImmersive = !_isImmersive;
-        ImmersiveBtn.Classes.Set("active", _isImmersive);
-        MainActivity.SetImmersiveFullscreen(_isImmersive);
+        _isImmersive = enabled;
+        ImmersiveBtn.Classes.Set("active", enabled);
+        MainActivity.SetImmersiveFullscreen(enabled);
+        if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets)
+        {
+            insets.DisplayEdgeToEdgePreference = enabled;
+            insets.IsSystemBarVisible = !enabled;
+        }
     }
 
     private void CollapseViewerHud_Click(object? s, RoutedEventArgs e)

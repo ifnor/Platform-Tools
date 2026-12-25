@@ -54,25 +54,28 @@ public sealed class MainActivity : AvaloniaMainActivity
             try
             {
                 WindowCompat.SetDecorFitsSystemWindows(win, !enabled);
-                win.DecorView.SetBackgroundColor(enabled
+                var bg = enabled
                     ? global::Android.Graphics.Color.ParseColor("#070A0F")
-                    : global::Android.Graphics.Color.Transparent);
+                    : global::Android.Graphics.Color.Transparent;
+                win.DecorView.SetBackgroundColor(bg);
+                var content = act.FindViewById(global::Android.Resource.Id.Content);
+                if (content is not null)
+                {
+                    content.SetBackgroundColor(bg);
+                    if (enabled) content.SetPadding(0, 0, 0, 0);
+                }
 #pragma warning disable CA1422
+                win.SetStatusBarColor(global::Android.Graphics.Color.Transparent);
+                win.SetNavigationBarColor(global::Android.Graphics.Color.Transparent);
                 if (enabled)
-                {
-                    win.SetStatusBarColor(global::Android.Graphics.Color.Transparent);
-                    win.SetNavigationBarColor(global::Android.Graphics.Color.Transparent);
                     win.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
-                }
                 else
-                {
                     win.ClearFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
-                }
 #pragma warning restore CA1422
                 if (OperatingSystem.IsAndroidVersionAtLeast(28) && win.Attributes is { } attrs)
                 {
                     attrs.LayoutInDisplayCutoutMode = enabled
-                        ? LayoutInDisplayCutoutMode.ShortEdges
+                        ? (OperatingSystem.IsAndroidVersionAtLeast(30) ? LayoutInDisplayCutoutMode.Always : LayoutInDisplayCutoutMode.ShortEdges)
                         : LayoutInDisplayCutoutMode.Default;
                     win.Attributes = attrs;
                 }
