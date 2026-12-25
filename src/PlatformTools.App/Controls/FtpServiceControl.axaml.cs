@@ -22,23 +22,35 @@ public partial class FtpServiceControl : UserControl
         DescriptionText.Text = LocalizationService.T("仅监听 127.0.0.1，使用独立 FTP 账号。密码至少 12 个字符。关闭此窗口后继续运行，退出应用会停止。FTP 是明文协议；当前不支持 FTPS、局域网监听或单端口 CF 发布。请只选择专用共享目录。", "Loopback only, with a separate FTP account and a password of at least 12 characters. Keeps running when this window closes; app exit stops it. FTP is unencrypted. FTPS, LAN listening and single-port CF publishing are not supported. Select a dedicated sharing directory.");
         if (_manager.Options is { } o)
         {
+            EngineBox.SelectedIndex = _manager.UsingManagedEngine ? 0 : 1;
             RootBox.Text = o.Root; UserBox.Text = o.User; PortBox.Value = o.Port; PassiveStartBox.Value = o.PassiveStart;
             PassiveEndBox.Value = o.PassiveEnd; WritableBox.IsChecked = o.Writable;
+            MaxConnectionsBox.Value = o.MaxConnections; QuotaBox.Value = o.UploadQuotaMiB;
+            EnableFtpsBox.IsChecked = o.EnableFtps; FtpsCertBox.Text = o.CertificatePath; FtpsKeyBox.Text = o.PrivateKeyPath;
         }
         AttachedToVisualTree += (_, _) => _manager.Changed += ManagerChanged;
         DetachedFromVisualTree += (_, _) => _manager.Changed -= ManagerChanged;
         Render();
     }
+    private bool UseManaged => EngineBox?.SelectedIndex == 0;
+    private void Engine_Changed(object? sender, SelectionChangedEventArgs e) => Render();
+    private void Ftps_Changed(object? sender, RoutedEventArgs e) => Render();
     private void ManagerChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(Render);
     private void Render()
     {
+        if (Fields is null) return;
+        var managed = UseManaged;
+        EngineBox.IsEnabled = !IsBusy && !_manager.Running;
+        RcloneDependencyPanel.IsVisible = !managed;
+        ManagedOptionsPanel.IsVisible = managed;
+        FtpsCertPanel.IsVisible = managed && EnableFtpsBox.IsChecked == true;
         Fields.IsEnabled = !IsBusy && !_manager.Running;
-        InstallButton.IsEnabled = !IsBusy && !_installed && !_manager.Running;
-        StartButton.IsEnabled = !IsBusy && _installed && !_manager.Running;
+        InstallButton.IsEnabled = !IsBusy && !managed && !_installed && !_manager.Running;
+        StartButton.IsEnabled = !IsBusy && (managed || _installed) && !_manager.Running;
         StopButton.IsEnabled = !IsBusy && _manager.Running;
         CloseButton.IsEnabled = !IsBusy; BusyProgress.IsVisible = IsBusy;
         StateText.Text = _manager.Running && _manager.Options is { } o
-            ? $"FTP · 127.0.0.1:{o.Port} · {o.PassiveStart}-{o.PassiveEnd} · " + (o.Writable ? LocalizationService.T("读写", "Read/write") : LocalizationService.T("只读", "Read-only"))
+            ? $"{(o.EnableFtps && _manager.UsingManagedEngine ? "FTPS" : "FTP")} · 127.0.0.1:{o.Port} · {o.PassiveStart}-{o.PassiveEnd} · " + (o.Writable ? LocalizationService.T("读写", "Read/write") : LocalizationService.T("只读", "Read-only"))
             : _manager.Error.Length > 0 ? _manager.Error : LocalizationService.T("FTP 未运行", "FTP stopped");
     }
     public async Task RefreshAsync()
@@ -72,9 +84,20 @@ public partial class FtpServiceControl : UserControl
         IsBusy = true; MessageText.Text = ""; Render();
         try
         {
-            var options = new LocalFtpOptions(Path.GetFullPath(RootBox.Text ?? ""), UserBox.Text ?? "", (int)(PortBox.Value ?? 2121),
-                (int)(PassiveStartBox.Value ?? 30000), (int)(PassiveEndBox.Value ?? 30009), WritableBox.IsChecked == true).Validate();
-            await _manager.StartAsync(options, PasswordBox.Text ?? "", _dependency);
+            var options = new LocalFtpOptions(
+                Path.GetFullPath(RootBox.Text ?? ""),
+                UserBox.Text ?? "",
+                (int)(PortBox.Value ?? 2121),
+                (int)(PassiveStartBox.Value ?? 30000),
+                (int)(PassiveEndBox.Value ?? 30009),
+                WritableBox.IsChecked == true,
+                (int)(MaxConnectionsBox.Value ?? 32),
+                (int)(QuotaBox.Value ?? 0),
+                UseManaged && EnableFtpsBox.IsChecked == true,
+                FtpsCertBox.Text ?? "",
+                FtpsKeyBox.Text ?? "").Validate();
+            if (UseManaged) await _manager.StartManagedAsync(options, PasswordBox.Text ?? "");
+            else await _manager.StartAsync(options, PasswordBox.Text ?? "", _dependency);
         }
         catch (Exception ex) { MessageText.Text = ex.Message; }
         finally { PasswordBox.Text = ""; IsBusy = false; Render(); }

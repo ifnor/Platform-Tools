@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using PlatformTools.App.Models;
@@ -11,10 +12,12 @@ internal sealed class LocalFtpManager
     public static LocalFtpManager Current { get; } = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private LocalFtpService? _service;
+    private ManagedFtpServer? _managed;
     private CancellationTokenSource? _starting;
     public LocalFtpOptions? Options { get; private set; }
     public bool Running { get; private set; }
-    public bool HasActive => _service is not null;
+    public bool UsingManagedEngine => _managed is not null;
+    public bool HasActive => _service is not null || _managed is not null;
     public string Error { get; private set; } = "";
     public event EventHandler? Changed;
 
@@ -23,7 +26,7 @@ internal sealed class LocalFtpManager
         await _gate.WaitAsync(ct);
         try
         {
-            if (_service is not null) throw new InvalidOperationException("FTP already active.");
+            if (HasActive) throw new InvalidOperationException("FTP already active.");
             _starting = CancellationTokenSource.CreateLinkedTokenSource(ct);
             var service = _service = new LocalFtpService();
             Error = "";
@@ -33,6 +36,24 @@ internal sealed class LocalFtpManager
             _ = ObserveExitAsync(service);
         }
         finally { _starting?.Dispose(); _starting = null; _gate.Release(); }
+    }
+
+    public async Task StartManagedAsync(LocalFtpOptions options, string password, CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (HasActive) throw new InvalidOperationException("FTP already active.");
+            var server = _managed = new ManagedFtpServer();
+            Error = "";
+            try
+            {
+                await server.StartAsync(options, new Dictionary<string, string> { [options.User] = password }, ct);
+            }
+            catch { await server.DisposeAsync(); _managed = null; throw; }
+            Options = options; Running = true; Changed?.Invoke(this, EventArgs.Empty);
+        }
+        finally { _gate.Release(); }
     }
 
     private async Task ObserveExitAsync(LocalFtpService service)
@@ -56,11 +77,18 @@ internal sealed class LocalFtpManager
         await _gate.WaitAsync();
         try
         {
+            var stopped = false;
             if (_service is { } service)
             {
-                _service = null; Running = false;
-                await service.DisposeAsync(); Changed?.Invoke(this, EventArgs.Empty);
+                _service = null; Running = false; stopped = true;
+                await service.DisposeAsync();
             }
+            if (_managed is { } managed)
+            {
+                _managed = null; Running = false; stopped = true;
+                await managed.DisposeAsync();
+            }
+            if (stopped) Changed?.Invoke(this, EventArgs.Empty);
         }
         finally { _gate.Release(); }
     }

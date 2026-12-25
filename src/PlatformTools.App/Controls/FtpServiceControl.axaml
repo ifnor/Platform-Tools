@@ -13,7 +13,14 @@
     </Border>
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Padding="24,18">
       <StackPanel Spacing="14" Margin="0,0,0,12">
-        <Border Classes="inset">
+        <StackPanel Spacing="4">
+          <TextBlock Text="服务端引擎" FontWeight="SemiBold"/>
+          <ComboBox x:Name="EngineBox" SelectedIndex="0" HorizontalAlignment="Stretch" SelectionChanged="Engine_Changed">
+            <ComboBoxItem Content="内置 FTP / 显式 FTPS 引擎（支持配额、连接数、原子上传与 TLS）"/>
+            <ComboBoxItem Content="rclone 外部依赖引擎（仅明文 FTP）"/>
+          </ComboBox>
+        </StackPanel>
+        <Border x:Name="RcloneDependencyPanel" Classes="inset" IsVisible="False">
           <StackPanel Spacing="8">
             <TextBlock x:Name="DependencyText" TextWrapping="Wrap"/>
             <Button x:Name="InstallButton" Classes="secondary" Content="安装 FTP 依赖" Click="Install_Click" HorizontalAlignment="Left"/>
@@ -29,6 +36,19 @@
             <Grid ColumnDefinitions="*,12,*"><NumericUpDown x:Name="PassiveStartBox" Value="30000" Minimum="1024" Maximum="65535"/><NumericUpDown Grid.Column="2" x:Name="PassiveEndBox" Value="30009" Minimum="1024" Maximum="65535"/></Grid>
           </StackPanel>
           <CheckBox x:Name="WritableBox" Content="允许写入、覆盖和删除（默认只读）"/>
+          <Border x:Name="ManagedOptionsPanel" Classes="inset" Padding="14">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,12,*">
+                <StackPanel Spacing="4"><TextBlock Text="最大连接数" FontWeight="SemiBold"/><NumericUpDown x:Name="MaxConnectionsBox" Value="32" Minimum="1" Maximum="256"/></StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4"><TextBlock Text="上传配额 (MiB，0=不限)" FontWeight="SemiBold"/><NumericUpDown x:Name="QuotaBox" Value="0" Minimum="0" Maximum="1048576"/></StackPanel>
+              </Grid>
+              <CheckBox x:Name="EnableFtpsBox" Content="启用显式 FTPS (AUTH TLS + PBSZ 0 + PROT P)" Click="Ftps_Changed"/>
+              <StackPanel x:Name="FtpsCertPanel" Spacing="8" IsVisible="False">
+                <StackPanel Spacing="4"><TextBlock Text="PEM 证书路径" FontWeight="SemiBold"/><TextBox x:Name="FtpsCertBox" PlaceholderText="证书绝对路径（须在共享目录之外）"/></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Text="PEM 私钥路径" FontWeight="SemiBold"/><TextBox x:Name="FtpsKeyBox" PlaceholderText="未加密 PEM 私钥绝对路径"/></StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </Border>
         </StackPanel>
         <TextBlock x:Name="StateText" TextWrapping="Wrap"/>
         <TextBlock x:Name="MessageText" TextWrapping="Wrap" Foreground="#D57A31"/>
