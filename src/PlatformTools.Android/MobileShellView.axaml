@@ -251,6 +251,11 @@
           </StackPanel>
         </Border>
 
+        <!-- Live FPS / Bitrate / Latency Pill -->
+        <Border x:Name="ViewerMetricsPill" Background="#CC0F172A" BorderBrush="#26334155" BorderThickness="1" CornerRadius="12" Padding="10,3" HorizontalAlignment="Center">
+          <TextBlock x:Name="ViewerMetricsText" Text="0 FPS · 0 KB/s" Foreground="#CBD5E1" FontSize="11" FontWeight="SemiBold"/>
+        </Border>
+
         <!-- Host View-Only Lock Pill -->
         <Border x:Name="HostLockedBanner" IsVisible="False" Background="#E63B280D" BorderBrush="#854D0E" BorderThickness="1" CornerRadius="14" Padding="12,6" HorizontalAlignment="Center">
           <TextBlock Text="电脑端当前为「仅查看」，请在电脑端切换为「允许控制」" Foreground="#FDE047" FontSize="11.5" FontWeight="SemiBold" TextWrapping="Wrap"/>

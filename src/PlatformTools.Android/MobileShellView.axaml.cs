@@ -46,6 +46,10 @@ public partial class MobileShellView : UserControl
     private double _lastPinchDist;
     private Point _lastPinchMid;
     private readonly Dictionary<int, Point> _activePointers = new();
+    private readonly DispatcherTimer _statsTimer;
+    private int _rxFrameCount;
+    private long _rxByteCount;
+    private int _lastRttMs;
 
     public MobileShellView()
     {
@@ -59,6 +63,9 @@ public partial class MobileShellView : UserControl
                 insets.DisplayEdgeToEdgePreference = true;
         };
 
+        _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _statsTimer.Tick += (_, _) => UpdateViewerMetrics();
+
         _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = msg);
         _client.SessionPending += (_, s) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = $"指纹 {s.SessionFingerprint} · 等待电脑端确认…");
         _client.SessionAuthorized += (_, s) => Dispatcher.UIThread.Post(() =>
@@ -71,7 +78,13 @@ public partial class MobileShellView : UserControl
             ResetZoom();
             ApplyImmersiveMode(true);
             SetControlMode(s.Mode == RemoteControlMode.AllowControl);
+            System.Threading.Interlocked.Exchange(ref _rxFrameCount, 0);
+            System.Threading.Interlocked.Exchange(ref _rxByteCount, 0);
+            _lastRttMs = 0;
             ViewerTelemetryText.Text = $"E2EE · {_client.ActivePathDetail}";
+            ViewerMetricsText.Text = "0 FPS · 0 KB/s";
+            ViewerCollapsedPill.Content = "▼ 展开控制栏";
+            _statsTimer.Start();
         });
         _client.HostModeSynced += (_, allowed) => Dispatcher.UIThread.Post(() =>
         {
@@ -83,12 +96,14 @@ public partial class MobileShellView : UserControl
         });
         _client.TelemetryUpdated += (_, t) => Dispatcher.UIThread.Post(() =>
         {
+            _lastRttMs = t.RttMs;
             var e2ee = _client.IsE2eeReady ? "E2EE · " : "";
-            ViewerTelemetryText.Text = t.RttMs > 0 ? $"{e2ee}{_client.ActivePathDetail} · {t.RttMs} ms" : $"{e2ee}{_client.ActivePathDetail}";
+            ViewerTelemetryText.Text = $"{e2ee}{_client.ActivePathDetail}";
         });
         _client.FrameReceived += (_, frame) => OnFrameReceivedBackground(frame);
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
+            _statsTimer.Stop();
             RemoteViewerOverlay.IsVisible = false;
             ClearValue(BackgroundProperty);
             _isLandscape = false;
@@ -97,6 +112,7 @@ public partial class MobileShellView : UserControl
             ApplyImmersiveMode(false);
             MainActivity.SetLandscape(false);
             ResetZoom();
+            ViewerCollapsedPill.Content = "▼ 展开控制栏";
             StopRemoteButton.IsEnabled = false;
             ConnectRemoteButton.IsEnabled = true;
             DisposeBitmaps();
@@ -164,6 +180,8 @@ public partial class MobileShellView : UserControl
 
     private void OnFrameReceivedBackground(EncodedRemoteFrame encoded)
     {
+        System.Threading.Interlocked.Increment(ref _rxFrameCount);
+        System.Threading.Interlocked.Add(ref _rxByteCount, encoded.Payload.Length);
         System.Threading.Interlocked.Exchange(ref _pendingFrame, encoded);
         if (System.Threading.Interlocked.Exchange(ref _decodingFrame, 1) != 0) return;
 
@@ -211,6 +229,25 @@ public partial class MobileShellView : UserControl
             finally { System.Threading.Interlocked.Exchange(ref _decodingFrame, 0); }
         });
     }
+
+    private void UpdateViewerMetrics()
+    {
+        var fps = System.Threading.Interlocked.Exchange(ref _rxFrameCount, 0);
+        var bytes = System.Threading.Interlocked.Exchange(ref _rxByteCount, 0);
+        var rate = FormatRate(bytes);
+        var rttPart = _lastRttMs > 0 ? $" · {_lastRttMs} ms" : "";
+        ViewerMetricsText.Text = $"{fps} FPS · {rate}{rttPart} · {_frameWidth}×{_frameHeight}";
+        ViewerCollapsedPill.Content = _lastRttMs > 0
+            ? $"▼ {fps} FPS · {rate} · {_lastRttMs} ms"
+            : $"▼ {fps} FPS · {rate}";
+    }
+
+    private static string FormatRate(long bytesPerSec) => bytesPerSec switch
+    {
+        >= 1024 * 1024 => $"{bytesPerSec / (1024.0 * 1024.0):0.00} MB/s",
+        >= 1024 => $"{bytesPerSec / 1024.0:0.0} KB/s",
+        _ => $"{bytesPerSec} B/s"
+    };
 
     private void DisposeBitmaps()
     {
