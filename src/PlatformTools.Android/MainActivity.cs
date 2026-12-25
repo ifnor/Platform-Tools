@@ -28,14 +28,14 @@ namespace PlatformTools.Android;
     DataScheme = "content",
     DataMimeType = "*/*",
     DataPathPattern = ".*\\.ptlink")]
-public sealed class MainActivity : AvaloniaMainActivity<AndroidApp>
+public sealed class MainActivity : AvaloniaMainActivity
 {
     public static event EventHandler<byte[]>? PtlinkBytesReceived;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         if (FilesDir?.AbsolutePath is { Length: > 0 } filesDir)
-            Environment.SetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME", filesDir);
+            System.Environment.SetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME", filesDir);
         base.OnCreate(savedInstanceState);
         TryDispatchIntent(Intent);
     }
@@ -45,9 +45,6 @@ public sealed class MainActivity : AvaloniaMainActivity<AndroidApp>
         base.OnNewIntent(intent);
         TryDispatchIntent(intent);
     }
-
-    protected override AppBuilder CustomizeAppBuilder(AppBuilder builder) =>
-        base.CustomizeAppBuilder(builder).WithInterFont();
 
     private void TryDispatchIntent(Intent? intent)
     {
