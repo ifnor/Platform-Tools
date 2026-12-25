@@ -28,14 +28,15 @@ public sealed class TokenBucketRateLimiter(int maxTokens, TimeSpan refillInterva
     }
 }
 
-public enum RemoteInputKind { MouseMove, MouseDown, MouseUp, MouseWheel, KeyDown, KeyUp }
+public enum RemoteInputKind { MouseMove, MouseDown, MouseUp, MouseWheel, KeyDown, KeyUp, TextInput }
 
 public sealed record RemoteInputEvent(
     RemoteInputKind Kind,
     double NormalizedX = 0,
     double NormalizedY = 0,
     int ButtonOrKeyCode = 0,
-    int WheelDelta = 0);
+    int WheelDelta = 0,
+    string? Text = null);
 
 public sealed record RemoteScreenFrame(
     int Width,

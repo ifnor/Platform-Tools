@@ -180,6 +180,23 @@ public sealed class WindowsDesktopInputBridge : IInputInjector
                 };
             }
         }
+        else if (ev.Kind == RemoteInputKind.TextInput && !string.IsNullOrEmpty(ev.Text))
+        {
+            var inputs = new List<INPUT>(ev.Text.Length * 2);
+            foreach (var ch in ev.Text)
+            {
+                var down = new INPUT { type = 1 };
+                down.U.ki.wScan = ch;
+                down.U.ki.dwFlags = 0x0004u; // KEYEVENTF_UNICODE
+                var up = new INPUT { type = 1 };
+                up.U.ki.wScan = ch;
+                up.U.ki.dwFlags = 0x0004u | 0x0002u; // KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+                inputs.Add(down);
+                inputs.Add(up);
+            }
+            if (inputs.Count > 0) _ = SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<INPUT>());
+            return;
+        }
         else
         {
             input.type = 1; // INPUT_KEYBOARD
@@ -262,11 +279,31 @@ public static class FrameCodec
 
 public sealed class WindowsDesktopCapture : IDesktopCapture
 {
-    public MonitorBounds[] GetMonitors() => [WindowsDesktopInputBridge.GetVirtualScreenBounds()];
+    public MonitorBounds[] GetMonitors()
+    {
+        var all = WindowsDesktopInputBridge.GetVirtualScreenBounds();
+        if (!OperatingSystem.IsWindows()) return [all];
+        var list = new List<MonitorBounds> { all };
+        var idx = 1;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr _, ref RECT rect, IntPtr _) =>
+        {
+            var w = Math.Max(1, rect.Right - rect.Left);
+            var h = Math.Max(1, rect.Bottom - rect.Top);
+            list.Add(new MonitorBounds(idx++, rect.Left, rect.Top, w, h));
+            return true;
+        }, IntPtr.Zero);
+        return [.. list];
+    }
+
+    public MonitorBounds GetMonitorBounds(int monitorIndex)
+    {
+        var monitors = GetMonitors();
+        return monitorIndex >= 0 && monitorIndex < monitors.Length ? monitors[monitorIndex] : monitors[0];
+    }
 
     public RemoteScreenFrame CaptureMonitor(int monitorIndex)
     {
-        var bounds = WindowsDesktopInputBridge.GetVirtualScreenBounds();
+        var bounds = GetMonitorBounds(monitorIndex);
         if (!OperatingSystem.IsWindows())
             return new RemoteScreenFrame(1, 1, [0, 0, 0, 255], DateTimeOffset.UtcNow);
 
@@ -312,6 +349,11 @@ public sealed class WindowsDesktopCapture : IDesktopCapture
 
     [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
+    private delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
     [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int cx, int cy);

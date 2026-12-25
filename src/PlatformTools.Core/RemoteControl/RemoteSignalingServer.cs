@@ -116,6 +116,12 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
 
                 var payload = ms.GetBuffer();
                 var totalBytes = (int)ms.Length;
+                if (result.MessageType == WebSocketMessageType.Binary)
+                {
+                    if (current is not null)
+                        await RelayBinaryFrameAsync(current, payload.AsMemory(0, totalBytes), context.RequestAborted);
+                    continue;
+                }
                 var msg = JsonSerializer.Deserialize<SignalingMessage>(payload.AsSpan(0, totalBytes));
                 if (msg is null) continue;
                 if (msg.Type != "media_frame" && totalBytes > SignalingMessage.MaxMessageBytes)
@@ -259,6 +265,14 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             case "ice_candidate":
             case "media_frame":
             case "input_event":
+            case "e2ee_key":
+            case "frame_ack":
+            case "direct_candidates":
+            case "udp_candidates":
+            case "monitor_list":
+            case "select_monitor":
+            case "mode_sync":
+            case "clipboard_sync":
             {
                 if (string.IsNullOrWhiteSpace(msg.SessionId) || !_sessions.TryGetValue(msg.SessionId, out var session))
                 {
@@ -338,6 +352,23 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             if (kv.Value.ExpiresAt < now) _pairings.TryRemove(kv.Key, out _);
         foreach (var kv in _sessions)
             if (kv.Value.ExpiresAt < now || kv.Value.Revoked) _sessions.TryRemove(kv.Key, out _);
+    }
+
+    private async Task RelayBinaryFrameAsync(RegisteredDevice sender, ReadOnlyMemory<byte> frameBytes, CancellationToken ct)
+    {
+        if (!RemoteBinaryFrame.TryExtractSessionId(frameBytes.Span, out var sessionId)) return;
+        if (!_sessions.TryGetValue(sessionId, out var session)) return;
+        if (!session.Authorized || session.Revoked || session.ExpiresAt < DateTimeOffset.UtcNow) return;
+        if (sender.DeviceId != session.HostDeviceId && sender.DeviceId != session.ControllerDeviceId) return;
+        var peerId = sender.DeviceId == session.HostDeviceId ? session.ControllerDeviceId : session.HostDeviceId;
+        if (!_devices.TryGetValue(peerId, out var peer) || peer.Socket.State != WebSocketState.Open) return;
+        await peer.SendGate.WaitAsync(ct);
+        try
+        {
+            if (peer.Socket.State == WebSocketState.Open)
+                await peer.Socket.SendAsync(frameBytes, WebSocketMessageType.Binary, true, ct);
+        }
+        finally { peer.SendGate.Release(); }
     }
 
     private static Task SendAsync(RegisteredDevice device, SignalingMessage msg, CancellationToken ct) =>

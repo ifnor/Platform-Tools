@@ -18,23 +18,35 @@ public partial class RemoteControlView : UserControl
 {
     private readonly RemoteControlClient _client = new();
     private readonly RemoteSignalingHost _signalingHost = new();
-    private readonly WindowsDesktopCapture _capture = new();
-    private readonly WindowsDesktopInputBridge _inputBridge = new();
+    private readonly IDesktopCapture _capture = DesktopPlatformFactory.CreateCapture();
+    private readonly IInputInjector _inputBridge = DesktopPlatformFactory.CreateInputInjector();
+    private readonly FrameChangeDetector _changeDetector = new();
 
     private RemoteViewerWindow? _viewerWindow;
     private CancellationTokenSource? _captureCts;
     private IncomingPairingRequest? _pendingIncoming;
+    private int _selectedMonitorIndex;
+    private int _knownMonitorCount = 1;
 
     public bool HasActive => _signalingHost.IsRunning || _client.HasActiveSession;
 
     public RemoteControlView()
     {
         InitializeComponent();
+        DeviceIdBadgeText.Text = _client.DeviceId[..Math.Min(8, _client.DeviceId.Length)].ToUpperInvariant();
         AttachedToVisualTree += (_, _) => LocalizationService.Apply(this);
         ExposureModeBox.SelectionChanged += (_, _) => NamedTunnelPanel.IsVisible = ExposureModeBox.SelectedIndex == 2;
         BitrateSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) BitrateValueText.Text = $"{(int)BitrateSlider.Value} kbps"; };
         FpsSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) FpsValueText.Text = $"{(int)FpsSlider.Value} FPS"; };
-        ModeBox.SelectionChanged += (_, _) => _client.SetMode(CurrentMode());
+        AllowClipboardBox.IsCheckedChanged += (_, _) => UpdateSessionUi();
+        ModeBox.SelectionChanged += (_, _) =>
+        {
+            var mode = CurrentMode();
+            if (_client.Role == RemoteSessionRole.Hosting)
+                _ = _client.SendModeSyncAsync(mode == RemoteControlMode.AllowControl);
+            else
+                _client.SetMode(mode);
+        };
 
         _signalingHost.Changed += (_, _) => Dispatcher.UIThread.Post(UpdateHostUi);
         _client.StateChanged += (_, _) => Dispatcher.UIThread.Post(UpdateSessionUi);
@@ -60,6 +72,10 @@ public partial class RemoteControlView : UserControl
         {
             if (_client.Role == RemoteSessionRole.Hosting)
             {
+                _selectedMonitorIndex = 0;
+                _changeDetector.Reset();
+                var monitors = _capture.GetMonitors();
+                _ = _client.SendMonitorListAsync(monitors.Length);
                 PathStatusText.Text = "被控端共享中";
                 SessionStatusText.Text = $"已授权会话 {session.SessionFingerprint}，正在共享本机桌面画面…";
                 StartHostCaptureLoop();
@@ -76,12 +92,55 @@ public partial class RemoteControlView : UserControl
             EnsureViewerWindow();
             _viewerWindow?.RenderEncodedFrame(frame);
         });
-        _client.InputReceived += (_, ev) => _inputBridge.Inject(ev, WindowsDesktopInputBridge.GetVirtualScreenBounds());
+        _client.InputReceived += (_, ev) =>
+        {
+            var monitors = _capture.GetMonitors();
+            var target = monitors.Length > 0
+                ? monitors[Math.Clamp(_selectedMonitorIndex, 0, monitors.Length - 1)]
+                : WindowsDesktopInputBridge.GetVirtualScreenBounds();
+            _inputBridge.Inject(ev, target);
+        };
+        _client.HostModeSynced += (_, allowed) => Dispatcher.UIThread.Post(() =>
+        {
+            _viewerWindow?.SetHostAllowedControl(allowed);
+            SessionStatusText.Text = allowed ? "被控端已允许远端控制。" : "被控端已锁定为仅查看模式。";
+        });
+        _client.MonitorListReceived += (_, count) => Dispatcher.UIThread.Post(() =>
+        {
+            _knownMonitorCount = Math.Max(1, count);
+            _viewerWindow?.UpdateMonitorCount(_knownMonitorCount);
+        });
+        _client.MonitorSelectedByPeer += (_, index) =>
+        {
+            _selectedMonitorIndex = Math.Max(0, index);
+            _changeDetector.Reset();
+        };
+        _client.TelemetryUpdated += (_, t) => Dispatcher.UIThread.Post(() =>
+        {
+            _viewerWindow?.UpdateTelemetry(t.Path, t.RttMs, _client.IsE2eeReady, _client.ActivePathDetail);
+            if (_client.Role is RemoteSessionRole.Hosting or RemoteSessionRole.Controlling)
+            {
+                var pathLabel = _client.ActivePathDetail;
+                PathStatusText.Text = t.RttMs > 0 ? $"{pathLabel} · {t.RttMs} ms" : pathLabel;
+            }
+        });
+        _client.E2eeReady += (_, _) => Dispatcher.UIThread.Post(() =>
+            _viewerWindow?.UpdateTelemetry(_client.ActivePathMode, _client.RttMs, true, _client.ActivePathDetail));
+        _client.ClipboardReceived += (_, text) => Dispatcher.UIThread.Post(async () =>
+        {
+            if (AllowClipboardBox.IsChecked == true && TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+            {
+                await cb.SetTextAsync(text);
+                SessionStatusText.Text = "已收到对端同步的剪贴板文本。";
+            }
+        });
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             StopHostCaptureLoop();
             _inputBridge.ReleaseAllPressed();
             IncomingPairPanel.IsVisible = false;
+            _knownMonitorCount = 1;
+            _selectedMonitorIndex = 0;
             if (_viewerWindow is { } viewer) { _viewerWindow = null; viewer.Close(); }
             PathStatusText.Text = "已停止";
             if (!string.IsNullOrWhiteSpace(reason) && reason != "stopped" && reason != "disposed")
@@ -112,6 +171,7 @@ public partial class RemoteControlView : UserControl
 
     private RemoteSessionPermissions BuildPermissions() => new(
         AllowControl: ModeBox.SelectedIndex == 1,
+        AllowClipboard: AllowClipboardBox.IsChecked == true,
         BitrateKbps: (int)BitrateSlider.Value,
         TargetFps: (int)FpsSlider.Value);
 
@@ -125,6 +185,7 @@ public partial class RemoteControlView : UserControl
         OpenViewerButton.IsVisible = role == RemoteSessionRole.Controlling;
         OpenViewerButton.IsEnabled = role == RemoteSessionRole.Controlling;
         StopSessionButton.IsEnabled = !idle;
+        SyncClipboardButton.IsEnabled = role is RemoteSessionRole.Hosting or RemoteSessionRole.Controlling && AllowClipboardBox.IsChecked == true;
         var hasCode = !string.IsNullOrWhiteSpace(HostPairingCodeBox.Text);
         CopyShareCodeButton.IsEnabled = hasCode;
         ExportPtlinkButton.IsEnabled = hasCode;
@@ -144,7 +205,7 @@ public partial class RemoteControlView : UserControl
         StartHostButton.IsEnabled = !running;
         StopHostButton.IsEnabled = running;
         CopyHostUrlButton.IsEnabled = running && !string.IsNullOrEmpty(_signalingHost.PublicWebSocketUrl);
-        HostUrlText.Text = running ? _signalingHost.PublicWebSocketUrl : "";
+        HostUrlText.Text = running ? _signalingHost.PublicWebSocketUrl : "CF 仅作 WSS 握手入口，启动后自动填入地址";
     }
 
     private async void StartHost_Click(object? sender, RoutedEventArgs e)
@@ -288,6 +349,20 @@ public partial class RemoteControlView : UserControl
         SessionStatusText.Text = "会话已即时停止并撤销授权。";
     }
 
+    private async void SyncClipboard_Click(object? sender, RoutedEventArgs e)
+    {
+        if (AllowClipboardBox.IsChecked != true) return;
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+        var text = await clipboard.TryGetTextAsync();
+        if (string.IsNullOrEmpty(text))
+        {
+            SessionStatusText.Text = "当前剪贴板无文本内容。";
+            return;
+        }
+        await _client.SendClipboardAsync(text);
+        SessionStatusText.Text = "已加密发送剪贴板文本至对端。";
+    }
+
     private void OpenViewer_Click(object? sender, RoutedEventArgs e) => EnsureViewerWindow();
 
     private void EnsureViewerWindow()
@@ -297,7 +372,10 @@ public partial class RemoteControlView : UserControl
         {
             var viewer = new RemoteViewerWindow();
             viewer.Configure(session.SessionFingerprint, session.Mode);
+            viewer.UpdateMonitorCount(_knownMonitorCount);
+            viewer.UpdateTelemetry(_client.ActivePathMode, _client.RttMs, _client.IsE2eeReady);
             viewer.ModeChanged += (_, mode) => _client.SetMode(mode);
+            viewer.MonitorSelected += async (_, index) => await _client.SendSelectMonitorAsync(index);
             viewer.InputGenerated += async (_, ev) => await _client.SendInputAsync(ev);
             viewer.StopRequested += async (_, _) =>
             {
@@ -324,10 +402,10 @@ public partial class RemoteControlView : UserControl
             {
                 try
                 {
-                    var frame = _capture.CaptureMonitor(0);
-                    if (session.TryAcceptFrame(frame))
+                    var frame = _capture.CaptureMonitor(_selectedMonitorIndex);
+                    if (_changeDetector.ShouldSend(frame.BgraPixels, TimeSpan.FromSeconds(3)) && session.TryAcceptFrame(frame))
                     {
-                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps);
+                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset);
                         await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
                     }
                     var delayMs = Math.Max(30, 1000 / Math.Max(1, session.Permissions.TargetFps));

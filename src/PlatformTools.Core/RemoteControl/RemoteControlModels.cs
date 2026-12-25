@@ -137,4 +137,13 @@ public sealed record SignalingMessage
     public string? FrameEncoding { get; init; }
     public string? FramePayloadBase64 { get; init; }
     public string? InputEventJson { get; init; }
+    public string? EphemeralPublicKey { get; init; }
+    public string? EphemeralSignature { get; init; }
+    public uint Sequence { get; init; }
+    public string[]? DirectCandidates { get; init; }
+    public string[]? UdpCandidates { get; init; }
+    public int MonitorIndex { get; init; }
+    public int MonitorCount { get; init; }
+    public bool AllowControl { get; init; }
+    public string? ClipboardText { get; init; }
 }

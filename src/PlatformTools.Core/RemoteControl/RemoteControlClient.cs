@@ -1,6 +1,9 @@
 using System;
+using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,19 +18,39 @@ public sealed record EncodedRemoteFrame(int Width, int Height, string Encoding, 
 
 /// <summary>
 /// Core P2P remote control client coordinating persistent DeviceIdentity, WebSocket signaling,
-/// pairing authorization, session gating, and media/input transport without UI dependencies.
+/// pairing authorization, E2EE (ECDH P-256 + AES-256-GCM), LAN direct P2P data channel,
+/// binary media framing with RTT backpressure, heartbeat keep-alive, and session gating.
 /// </summary>
 public sealed class RemoteControlClient : IAsyncDisposable
 {
     private readonly DeviceIdentity _identity;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
+    private readonly ConcurrentDictionary<uint, DateTimeOffset> _sentAt = new();
     private ClientWebSocket? _socket;
     private CancellationTokenSource? _receiveCts;
+    private CancellationTokenSource? _heartbeatCts;
+    private RemoteSessionCipher? _cipher;
+    private LanDirectTransport? _lanDirect;
+    private UdpHolePunchTransport? _udpP2p;
+    private string[]? _pendingPeerUdpCandidates;
+    private RemoteSessionPermissions _pendingPermissions = new();
+    private string? _peerIdentityPublicKey;
+    private string? _lastSignalingUrl;
+    private int _inFlightFrames;
+    private uint _nextSeq;
+    private DateTimeOffset _lastFrameSentAt = DateTimeOffset.MinValue;
+    private volatile bool _explicitlyStopped;
 
     public string DeviceId => _identity.DeviceId;
     public RemoteControlSession? Session { get; private set; }
     public RemoteSessionRole Role { get; private set; } = RemoteSessionRole.None;
     public bool HasActiveSession => Session is not null || Role != RemoteSessionRole.None;
+    public int RttMs { get; private set; }
+    public int AdaptiveQualityOffset { get; private set; }
+    public ConnectionPathMode ActivePathMode { get; private set; } = ConnectionPathMode.Relayed;
+    public string ActivePathDetail { get; private set; } = "中继";
+    public string[]? StunServers { get; set; }
+    public bool IsE2eeReady => _cipher?.IsReady == true;
 
     public event EventHandler<string>? PairingCodeCreated;
     public event EventHandler<IncomingPairingRequest>? IncomingPairingRequested;
@@ -38,6 +61,12 @@ public sealed class RemoteControlClient : IAsyncDisposable
     public event EventHandler<RemoteInputEvent>? InputReceived;
     public event EventHandler<string>? StatusMessage;
     public event EventHandler? StateChanged;
+    public event EventHandler<bool>? HostModeSynced;
+    public event EventHandler<int>? MonitorListReceived;
+    public event EventHandler<int>? MonitorSelectedByPeer;
+    public event EventHandler<string>? ClipboardReceived;
+    public event EventHandler<(ConnectionPathMode Path, int RttMs)>? TelemetryUpdated;
+    public event EventHandler? E2eeReady;
 
     public RemoteControlClient() : this(null) { }
 
@@ -49,10 +78,13 @@ public sealed class RemoteControlClient : IAsyncDisposable
     public async Task ConnectSignalingAsync(string signalingUrl, CancellationToken ct = default)
     {
         if (_socket is { State: WebSocketState.Open }) return;
+        _explicitlyStopped = false;
+        _lastSignalingUrl = signalingUrl.Trim();
         _receiveCts?.Cancel();
+        _heartbeatCts?.Cancel();
         _socket?.Dispose();
         _socket = new ClientWebSocket();
-        await _socket.ConnectAsync(new Uri(signalingUrl.Trim()), ct);
+        await _socket.ConnectAsync(new Uri(_lastSignalingUrl), ct);
         var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         await SendAsync(new SignalingMessage
         {
@@ -63,7 +95,9 @@ public sealed class RemoteControlClient : IAsyncDisposable
             Signature = _identity.SignBase64($"register:{_identity.DeviceId}:{ts}")
         }, ct);
         _receiveCts = new CancellationTokenSource();
+        _heartbeatCts = new CancellationTokenSource();
         _ = ReceiveLoopAsync(_socket, _receiveCts.Token);
+        _ = HeartbeatLoopAsync(_socket, _heartbeatCts.Token);
     }
 
     public async Task CreatePairingCodeAsync(string signalingUrl, CancellationToken ct = default)
@@ -79,15 +113,25 @@ public sealed class RemoteControlClient : IAsyncDisposable
         await SendAsync(new SignalingMessage { Type = "pair_request", PairingCode = pairingCode.Trim() }, ct);
     }
 
-    private RemoteSessionPermissions _pendingPermissions = new();
-
     public async Task AcceptPairingAsync(string sessionId, string fingerprint, RemoteSessionPermissions permissions, CancellationToken ct = default)
     {
+        ResetTelemetry();
         Session = new RemoteControlSession(sessionId, fingerprint, permissions);
         Session.Authorize(ConnectionPathMode.Relayed);
+        ActivePathMode = ConnectionPathMode.Relayed;
         Role = RemoteSessionRole.Hosting;
         StateChanged?.Invoke(this, EventArgs.Empty);
+
         await SendAsync(new SignalingMessage { Type = "pair_response", SessionId = sessionId, Accepted = true }, ct);
+
+        _cipher?.Dispose();
+        _cipher = new RemoteSessionCipher();
+        await SendE2eeKeyAsync(sessionId, ct);
+
+        await StartHostLanDirectAsync(sessionId, fingerprint, ct);
+        _ = StartUdpP2pAsync(sessionId, fingerprint);
+        await SendModeSyncAsync(permissions.AllowControl, ct);
+
         SessionAuthorized?.Invoke(this, Session);
     }
 
@@ -98,35 +142,142 @@ public sealed class RemoteControlClient : IAsyncDisposable
 
     public void SetMode(RemoteControlMode mode) => Session?.SetMode(mode);
 
-    public async Task SendEncodedFrameAsync(int width, int height, string encoding, byte[] payload, CancellationToken ct = default)
+    public async Task SendModeSyncAsync(bool allowControl, CancellationToken ct = default)
     {
+        Session?.SetMode(allowControl ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly);
         if (Session is not { IsAuthenticated: true, IsRevoked: false }) return;
-        var maxBinaryBytes = (SignalingMessage.MaxMediaMessageBytes - 2048) * 3 / 4;
-        if (payload.Length > maxBinaryBytes) return;
         await SendAsync(new SignalingMessage
         {
-            Type = "media_frame",
+            Type = "mode_sync",
             SessionId = Session.SessionId,
-            FrameWidth = width,
-            FrameHeight = height,
-            FrameEncoding = encoding,
-            FramePayloadBase64 = Convert.ToBase64String(payload)
+            AllowControl = allowControl
         }, ct);
+    }
+
+    public async Task SendMonitorListAsync(int monitorCount, CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false }) return;
+        await SendAsync(new SignalingMessage
+        {
+            Type = "monitor_list",
+            SessionId = Session.SessionId,
+            MonitorCount = Math.Max(1, monitorCount)
+        }, ct);
+    }
+
+    public async Task SendSelectMonitorAsync(int monitorIndex, CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false }) return;
+        await SendAsync(new SignalingMessage
+        {
+            Type = "select_monitor",
+            SessionId = Session.SessionId,
+            MonitorIndex = Math.Max(0, monitorIndex)
+        }, ct);
+    }
+
+    public async Task SendClipboardAsync(string text, CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false }) return;
+        if (string.IsNullOrEmpty(text) || text.Length > 32768) return;
+        var payload = text;
+        if (_cipher is { IsReady: true } cipher)
+        {
+            var encrypted = cipher.Encrypt(Encoding.UTF8.GetBytes(text), Encoding.UTF8.GetBytes("clip:" + Session.SessionId));
+            payload = "e2ee:" + Convert.ToBase64String(encrypted);
+        }
+        await SendAsync(new SignalingMessage
+        {
+            Type = "clipboard_sync",
+            SessionId = Session.SessionId,
+            ClipboardText = payload
+        }, ct);
+    }
+
+    public async Task SendEncodedFrameAsync(int width, int height, string encoding, byte[] payload, CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false } session) return;
+
+        // Backpressure: drop stale frames if 2+ frames are still unacknowledged, unless >2s elapsed (lost ACK recovery).
+        if (Volatile.Read(ref _inFlightFrames) >= 2)
+        {
+            if (DateTimeOffset.UtcNow - _lastFrameSentAt < TimeSpan.FromSeconds(2))
+                return;
+            Interlocked.Exchange(ref _inFlightFrames, 0);
+        }
+
+        var seq = Interlocked.Increment(ref _nextSeq);
+        byte flags = string.Equals(encoding, "jpeg", StringComparison.OrdinalIgnoreCase)
+            ? RemoteBinaryFrame.FlagJpeg
+            : (byte)0;
+
+        var wirePayload = payload;
+        if (_cipher is { IsReady: true } cipher)
+        {
+            flags |= RemoteBinaryFrame.FlagEncrypted;
+            wirePayload = cipher.Encrypt(payload, BuildFrameAad(session.SessionId, seq));
+        }
+
+        var packet = RemoteBinaryFrame.Pack(session.SessionId, width, height, flags, seq, wirePayload);
+        if (packet.Length > SignalingMessage.MaxMediaMessageBytes) return;
+
+        Interlocked.Increment(ref _inFlightFrames);
+        _lastFrameSentAt = DateTimeOffset.UtcNow;
+        _sentAt[seq] = _lastFrameSentAt;
+
+        if (_lanDirect is { IsConnected: true } direct)
+        {
+            try
+            {
+                await direct.SendFrameAsync(packet, ct);
+                return;
+            }
+            catch
+            {
+                ActivePathMode = _udpP2p is { IsConnected: true } ? ConnectionPathMode.Direct : ConnectionPathMode.Relayed;
+                ActivePathDetail = _udpP2p is { IsConnected: true } ? "公网 UDP 直连" : "中继";
+                TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+            }
+        }
+
+        if (_udpP2p is { IsConnected: true } udp)
+        {
+            try
+            {
+                await udp.SendFrameAsync(packet, ct);
+                return;
+            }
+            catch
+            {
+                ActivePathMode = ConnectionPathMode.Relayed;
+                ActivePathDetail = "中继";
+                TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+            }
+        }
+
+        await SendBinaryAsync(packet, ct);
     }
 
     public async Task SendInputAsync(RemoteInputEvent ev, CancellationToken ct = default)
     {
-        if (Session is not { IsAuthenticated: true, Mode: RemoteControlMode.AllowControl }) return;
+        if (Session is not { IsAuthenticated: true, Mode: RemoteControlMode.AllowControl } session) return;
+        var json = JsonSerializer.Serialize(ev);
+        if (_cipher is { IsReady: true } cipher)
+        {
+            var encrypted = cipher.Encrypt(Encoding.UTF8.GetBytes(json), Encoding.UTF8.GetBytes("input:" + session.SessionId));
+            json = "e2ee:" + Convert.ToBase64String(encrypted);
+        }
         await SendAsync(new SignalingMessage
         {
             Type = "input_event",
-            SessionId = Session.SessionId,
-            InputEventJson = JsonSerializer.Serialize(ev)
+            SessionId = session.SessionId,
+            InputEventJson = json
         }, ct);
     }
 
     public async Task StopSessionAsync(string reason = "stopped")
     {
+        _explicitlyStopped = true;
         if (Session is { } active && _socket is { State: WebSocketState.Open })
         {
             try { await SendAsync(new SignalingMessage { Type = "session_revoke", SessionId = active.SessionId, Reason = reason }, CancellationToken.None); }
@@ -135,18 +286,165 @@ public sealed class RemoteControlClient : IAsyncDisposable
         Session?.Revoke();
         Session = null;
         Role = RemoteSessionRole.None;
+        _peerIdentityPublicKey = null;
+        ResetTelemetry();
+
+        _heartbeatCts?.Cancel();
+        _heartbeatCts?.Dispose();
+        _heartbeatCts = null;
+
         _receiveCts?.Cancel();
         _receiveCts?.Dispose();
         _receiveCts = null;
+
+        if (_lanDirect is { } direct)
+        {
+            _lanDirect = null;
+            await direct.DisposeAsync();
+        }
+        if (_udpP2p is { } udp)
+        {
+            _udpP2p = null;
+            await udp.DisposeAsync();
+        }
+        _pendingPeerUdpCandidates = null;
+        _cipher?.Dispose();
+        _cipher = null;
+
         _socket?.Dispose();
         _socket = null;
         StateChanged?.Invoke(this, EventArgs.Empty);
         SessionEnded?.Invoke(this, reason);
     }
 
+    private void ResetTelemetry()
+    {
+        Interlocked.Exchange(ref _inFlightFrames, 0);
+        _nextSeq = 0;
+        _sentAt.Clear();
+        RttMs = 0;
+        AdaptiveQualityOffset = 0;
+        ActivePathMode = ConnectionPathMode.Relayed;
+        ActivePathDetail = "中继";
+    }
+
+    private async Task SendE2eeKeyAsync(string sessionId, CancellationToken ct = default)
+    {
+        if (_cipher is null) return;
+        await SendAsync(new SignalingMessage
+        {
+            Type = "e2ee_key",
+            SessionId = sessionId,
+            EphemeralPublicKey = _cipher.EphemeralPublicKeyBase64,
+            EphemeralSignature = _cipher.SignEphemeralKey(_identity, sessionId)
+        }, ct);
+    }
+
+    private async Task StartHostLanDirectAsync(string sessionId, string fingerprint, CancellationToken ct)
+    {
+        try
+        {
+            if (_lanDirect is { } prev) await prev.DisposeAsync();
+            var direct = new LanDirectTransport();
+            direct.Connected += (_, _) =>
+            {
+                ActivePathMode = ConnectionPathMode.Direct;
+                ActivePathDetail = direct.IsIpv6Connection ? "IPv6 直连" : "局域网直连";
+                TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            };
+            var candidates = direct.StartHostListener(sessionId, fingerprint);
+            _lanDirect = direct;
+            if (candidates.Length > 0)
+            {
+                await SendAsync(new SignalingMessage
+                {
+                    Type = "direct_candidates",
+                    SessionId = sessionId,
+                    DirectCandidates = candidates
+                }, ct);
+            }
+        }
+        catch { /* LAN direct listener is best-effort; relay remains active. */ }
+    }
+
+    private async Task TryConnectLanDirectAsync(string sessionId, string fingerprint, string[] candidates)
+    {
+        var direct = new LanDirectTransport();
+        direct.FrameReceived += (_, bytes) => HandleBinaryFrame(bytes);
+        try
+        {
+            if (await direct.TryConnectControllerAsync(candidates, sessionId, fingerprint, timeoutMs: 500))
+            {
+                if (_lanDirect is { } prev) await prev.DisposeAsync();
+                _lanDirect = direct;
+                ActivePathMode = ConnectionPathMode.Direct;
+                ActivePathDetail = direct.IsIpv6Connection ? "IPv6 直连" : "局域网直连";
+                TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+        }
+        catch { }
+        await direct.DisposeAsync();
+    }
+
+    private async Task StartUdpP2pAsync(string sessionId, string fingerprint)
+    {
+        try
+        {
+            if (_udpP2p is { } prev) await prev.DisposeAsync();
+            var udp = new UdpHolePunchTransport();
+            udp.FrameReceived += (_, bytes) => HandleBinaryFrame(bytes);
+            udp.Connected += (_, _) =>
+            {
+                if (_lanDirect is not { IsConnected: true })
+                {
+                    ActivePathMode = ConnectionPathMode.Direct;
+                    ActivePathDetail = "公网 UDP 直连";
+                    TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                }
+            };
+            var candidates = await udp.StartAndGatherCandidatesAsync(sessionId, fingerprint, StunServers);
+            _udpP2p = udp;
+            if (candidates.Length > 0)
+            {
+                await SendAsync(new SignalingMessage
+                {
+                    Type = "udp_candidates",
+                    SessionId = sessionId,
+                    UdpCandidates = candidates
+                }, CancellationToken.None);
+            }
+            if (_pendingPeerUdpCandidates is { Length: > 0 } pending)
+            {
+                _pendingPeerUdpCandidates = null;
+                udp.StartPunching(pending);
+            }
+        }
+        catch { /* UDP hole punching is best-effort; relay remains active. */ }
+    }
+
+    private async Task HeartbeatLoopAsync(ClientWebSocket socket, CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(15));
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                if (socket.State != WebSocketState.Open) break;
+                await SendAsync(new SignalingMessage { Type = "heartbeat" }, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch { }
+    }
+
     private async Task ReceiveLoopAsync(ClientWebSocket socket, CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
+        var unexpectedDisconnect = false;
         try
         {
             while (!ct.IsCancellationRequested && socket.State == WebSocketState.Open)
@@ -156,20 +454,86 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 do
                 {
                     res = await socket.ReceiveAsync(buffer, ct);
-                    if (res.MessageType == WebSocketMessageType.Close) return;
+                    if (res.MessageType == WebSocketMessageType.Close)
+                    {
+                        unexpectedDisconnect = !_explicitlyStopped;
+                        return;
+                    }
                     if (ms.Length + res.Count > SignalingMessage.MaxMediaMessageBytes)
                         throw new InvalidOperationException("Received frame exceeds 4 MiB limit.");
                     ms.Write(buffer, 0, res.Count);
                 }
                 while (!res.EndOfMessage);
 
-                var msg = JsonSerializer.Deserialize<SignalingMessage>(ms.GetBuffer().AsSpan(0, (int)ms.Length));
+                var span = ms.GetBuffer().AsSpan(0, (int)ms.Length);
+                if (res.MessageType == WebSocketMessageType.Binary)
+                {
+                    HandleBinaryFrame(span);
+                    continue;
+                }
+
+                var msg = JsonSerializer.Deserialize<SignalingMessage>(span);
                 if (msg is null) continue;
                 HandleMessage(msg);
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { StatusMessage?.Invoke(this, ex.Message); }
+        catch (Exception ex)
+        {
+            unexpectedDisconnect = !_explicitlyStopped;
+            StatusMessage?.Invoke(this, ex.Message);
+        }
+        finally
+        {
+            if (unexpectedDisconnect && !ct.IsCancellationRequested && !string.IsNullOrWhiteSpace(_lastSignalingUrl))
+                _ = TryReconnectSignalingAsync(_lastSignalingUrl);
+        }
+    }
+
+    private async Task TryReconnectSignalingAsync(string url)
+    {
+        int[] delaysMs = [1000, 2000, 4000];
+        for (var i = 0; i < delaysMs.Length; i++)
+        {
+            if (_explicitlyStopped) return;
+            StatusMessage?.Invoke(this, $"信令连接中断，正在尝试第 {i + 1}/{delaysMs.Length} 次重连…");
+            await Task.Delay(delaysMs[i]);
+            if (_explicitlyStopped) return;
+            try
+            {
+                await ConnectSignalingAsync(url);
+                StatusMessage?.Invoke(this, "信令已自动重连。");
+                return;
+            }
+            catch { }
+        }
+        StatusMessage?.Invoke(this, "信令重连失败，请检查网络或重新连接。");
+    }
+
+    private void HandleBinaryFrame(ReadOnlySpan<byte> packet)
+    {
+        if (Session is null || !RemoteBinaryFrame.TryUnpack(packet, out var frame) || frame is null) return;
+        if (!string.Equals(frame.SessionId, Session.SessionId, StringComparison.Ordinal)) return;
+
+        var payload = frame.Payload;
+        if (frame.IsEncrypted)
+        {
+            if (_cipher is not { IsReady: true } cipher) return;
+            try { payload = cipher.Decrypt(payload, BuildFrameAad(frame.SessionId, frame.Sequence)); }
+            catch { return; }
+        }
+
+        var encoding = frame.IsJpeg ? "jpeg" : "bgra-gzip";
+        var gateFrame = new RemoteScreenFrame(frame.Width, frame.Height, payload, DateTimeOffset.UtcNow);
+        if (Session.TryAcceptFrame(gateFrame))
+            FrameReceived?.Invoke(this, new EncodedRemoteFrame(frame.Width, frame.Height, encoding, payload));
+
+        _ = SendAsync(new SignalingMessage
+        {
+            Type = "frame_ack",
+            SessionId = Session.SessionId,
+            Sequence = frame.Sequence
+        }, CancellationToken.None);
     }
 
     private void HandleMessage(SignalingMessage msg)
@@ -179,6 +543,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
             case "registered":
                 StatusMessage?.Invoke(this, "信令已连接");
                 break;
+            case "heartbeat_ack":
+                break;
             case "pairing_created":
                 if (!string.IsNullOrEmpty(msg.PairingCode))
                     PairingCodeCreated?.Invoke(this, msg.PairingCode);
@@ -186,6 +552,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
             case "pair_pending":
                 if (msg.SessionId is not null && msg.SessionFingerprint is not null)
                 {
+                    _peerIdentityPublicKey = msg.PeerPublicKey;
                     Session = new RemoteControlSession(msg.SessionId, msg.SessionFingerprint, _pendingPermissions);
                     Role = RemoteSessionRole.WaitingHost;
                     StateChanged?.Invoke(this, EventArgs.Empty);
@@ -194,13 +561,22 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 break;
             case "pair_incoming":
                 if (msg.SessionId is not null && msg.TargetDeviceId is not null && msg.SessionFingerprint is not null)
+                {
+                    _peerIdentityPublicKey = msg.PeerPublicKey;
                     IncomingPairingRequested?.Invoke(this, new IncomingPairingRequest(msg.SessionId, msg.TargetDeviceId, msg.SessionFingerprint));
+                }
                 break;
             case "pair_result":
                 if (msg.Accepted && Session is not null)
                 {
+                    ResetTelemetry();
                     Session.Authorize(ConnectionPathMode.Relayed);
+                    ActivePathMode = ConnectionPathMode.Relayed;
                     Role = RemoteSessionRole.Controlling;
+                    _cipher?.Dispose();
+                    _cipher = new RemoteSessionCipher();
+                    _ = SendE2eeKeyAsync(Session.SessionId);
+                    _ = StartUdpP2pAsync(Session.SessionId, Session.SessionFingerprint);
                     StateChanged?.Invoke(this, EventArgs.Empty);
                     SessionAuthorized?.Invoke(this, Session);
                 }
@@ -213,6 +589,75 @@ public sealed class RemoteControlClient : IAsyncDisposable
                     SessionEnded?.Invoke(this, msg.Reason ?? "对端拒绝了连接请求。");
                 }
                 break;
+            case "e2ee_key":
+                if (Session is null || string.IsNullOrWhiteSpace(msg.EphemeralPublicKey) || string.IsNullOrWhiteSpace(msg.EphemeralSignature)) break;
+                if (!string.IsNullOrWhiteSpace(_peerIdentityPublicKey) &&
+                    !RemoteSessionCipher.VerifyPeerEphemeralKey(_peerIdentityPublicKey, Session.SessionId, msg.EphemeralPublicKey, msg.EphemeralSignature))
+                {
+                    StatusMessage?.Invoke(this, "E2EE 密钥签名校验失败，已终止会话。");
+                    _ = StopSessionAsync("E2EE signature verification failed");
+                    break;
+                }
+                _cipher ??= new RemoteSessionCipher();
+                _cipher.DeriveSharedKey(msg.EphemeralPublicKey, Session.SessionId);
+                E2eeReady?.Invoke(this, EventArgs.Empty);
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                break;
+            case "direct_candidates":
+                if (Session is { IsAuthenticated: true } activeSession && Role == RemoteSessionRole.Controlling && msg.DirectCandidates is { Length: > 0 })
+                    _ = TryConnectLanDirectAsync(activeSession.SessionId, activeSession.SessionFingerprint, msg.DirectCandidates);
+                break;
+            case "udp_candidates":
+                if (Session is { IsAuthenticated: true } && msg.UdpCandidates is { Length: > 0 })
+                {
+                    if (_udpP2p is { } activeUdp)
+                        activeUdp.StartPunching(msg.UdpCandidates);
+                    else
+                        _pendingPeerUdpCandidates = msg.UdpCandidates;
+                }
+                break;
+            case "frame_ack":
+                if (Interlocked.Decrement(ref _inFlightFrames) < 0)
+                    Interlocked.Exchange(ref _inFlightFrames, 0);
+                if (_sentAt.TryRemove(msg.Sequence, out var sent))
+                {
+                    RttMs = Math.Max(1, (int)(DateTimeOffset.UtcNow - sent).TotalMilliseconds);
+                    AdaptiveQualityOffset = RttMs > 150 ? -20 : RttMs > 90 ? -10 : 0;
+                    TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
+                }
+                if (_sentAt.Count > 32)
+                {
+                    var cutoff = DateTimeOffset.UtcNow.AddSeconds(-5);
+                    foreach (var kv in _sentAt)
+                        if (kv.Value < cutoff) _sentAt.TryRemove(kv.Key, out _);
+                }
+                break;
+            case "mode_sync":
+                if (Session is null) break;
+                Session.SetMode(msg.AllowControl ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly);
+                HostModeSynced?.Invoke(this, msg.AllowControl);
+                break;
+            case "monitor_list":
+                MonitorListReceived?.Invoke(this, Math.Max(1, msg.MonitorCount));
+                break;
+            case "select_monitor":
+                MonitorSelectedByPeer?.Invoke(this, Math.Max(0, msg.MonitorIndex));
+                break;
+            case "clipboard_sync":
+                if (Session is null || string.IsNullOrEmpty(msg.ClipboardText)) break;
+                var clipText = msg.ClipboardText;
+                if (clipText.StartsWith("e2ee:", StringComparison.Ordinal))
+                {
+                    if (_cipher is not { IsReady: true } cipher) break;
+                    try
+                    {
+                        var plain = cipher.Decrypt(Convert.FromBase64String(clipText[5..]), Encoding.UTF8.GetBytes("clip:" + Session.SessionId));
+                        clipText = Encoding.UTF8.GetString(plain);
+                    }
+                    catch { break; }
+                }
+                ClipboardReceived?.Invoke(this, clipText);
+                break;
             case "media_frame":
                 if (Session is null || msg.FramePayloadBase64 is null || msg.FrameWidth <= 0 || msg.FrameHeight <= 0) break;
                 var payload = Convert.FromBase64String(msg.FramePayloadBase64);
@@ -223,7 +668,18 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 break;
             case "input_event":
                 if (Session is null || msg.InputEventJson is null) break;
-                var ev = JsonSerializer.Deserialize<RemoteInputEvent>(msg.InputEventJson);
+                var inputJson = msg.InputEventJson;
+                if (inputJson.StartsWith("e2ee:", StringComparison.Ordinal))
+                {
+                    if (_cipher is not { IsReady: true } cipher) break;
+                    try
+                    {
+                        var plain = cipher.Decrypt(Convert.FromBase64String(inputJson[5..]), Encoding.UTF8.GetBytes("input:" + Session.SessionId));
+                        inputJson = Encoding.UTF8.GetString(plain);
+                    }
+                    catch { break; }
+                }
+                var ev = JsonSerializer.Deserialize<RemoteInputEvent>(inputJson);
                 if (ev is not null && Session.TryAcceptInput(ev))
                     InputReceived?.Invoke(this, ev);
                 break;
@@ -236,6 +692,15 @@ public sealed class RemoteControlClient : IAsyncDisposable
         }
     }
 
+    private static byte[] BuildFrameAad(string sessionId, uint seq)
+    {
+        var sid = Encoding.UTF8.GetBytes(sessionId);
+        var aad = new byte[sid.Length + 4];
+        sid.CopyTo(aad, 0);
+        BinaryPrimitives.WriteUInt32LittleEndian(aad.AsSpan(sid.Length, 4), seq);
+        return aad;
+    }
+
     private async Task SendAsync(SignalingMessage msg, CancellationToken ct)
     {
         if (_socket is not { State: WebSocketState.Open }) return;
@@ -244,6 +709,18 @@ public sealed class RemoteControlClient : IAsyncDisposable
         {
             if (_socket is { State: WebSocketState.Open })
                 await _socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(msg), WebSocketMessageType.Text, true, ct);
+        }
+        finally { _sendGate.Release(); }
+    }
+
+    private async Task SendBinaryAsync(byte[] packet, CancellationToken ct)
+    {
+        if (_socket is not { State: WebSocketState.Open }) return;
+        await _sendGate.WaitAsync(ct);
+        try
+        {
+            if (_socket is { State: WebSocketState.Open })
+                await _socket.SendAsync(packet, WebSocketMessageType.Binary, true, ct);
         }
         finally { _sendGate.Release(); }
     }

@@ -1,121 +1,169 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PlatformTools.App.Views.RemoteControlView">
-  <ScrollViewer Padding="36,20,36,28" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="18" MaxWidth="900">
-      <StackPanel Spacing="7">
-        <TextBlock Text="自建 P2P 远程控制" FontSize="28" FontWeight="Bold"/>
-        <TextBlock Text="可在本机开启内置信令服务并通过 CF 临时或自有域名暴露 WSS 入口；连接需被控端明确确认，默认仅查看。" Classes="muted" FontSize="13" TextWrapping="Wrap"/>
-      </StackPanel>
+  <ScrollViewer Padding="32,18,32,24" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="14" MaxWidth="940">
 
-      <!-- Card 1: Signaling Server Host -->
-      <Border Classes="surface" Padding="22">
-        <StackPanel Spacing="16">
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
-              <Path Width="20" Height="20" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z" Stroke="#3087EF" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+      <!-- Modern Header Row -->
+      <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,2">
+        <StackPanel Spacing="5">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <TextBlock Text="自建 P2P 远程控制" FontSize="24" FontWeight="Bold" VerticalAlignment="Center"/>
+            <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
+              <TextBlock Text="E2EE · 直连优先" FontSize="11" FontWeight="SemiBold" Foreground="#1677FF"/>
             </Border>
-            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
-              <TextBlock Text="信令服务器（可自行开启 / 关闭）" FontWeight="SemiBold" FontSize="16"/>
-              <TextBlock Text="CF 仅作 WSS 握手入口；开启后自动填入下方信令地址。" Classes="muted" FontSize="12"/>
-            </StackPanel>
-            <Border Grid.Column="2" Background="{DynamicResource SoftBrush}" CornerRadius="16" Padding="12,6" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse x:Name="HostStatusDot" Width="7" Height="7" Fill="#8396B0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="HostStatusText" Text="未启动" FontSize="12" FontWeight="SemiBold"/>
-              </StackPanel>
-            </Border>
-          </Grid>
+          </StackPanel>
+          <TextBlock Text="局域网 / IPv6 / 公网 UDP 自动直连，严格 NAT 无缝回退 CF 中继；连接需被控端明确确认。" Classes="muted" FontSize="12.5" TextWrapping="Wrap"/>
+        </StackPanel>
 
-          <Border Classes="inset" Padding="14">
-            <StackPanel Spacing="12">
-              <StackPanel Spacing="4">
-                <TextBlock Text="暴露方式" Classes="eyebrow"/>
-                <ComboBox x:Name="ExposureModeBox" SelectedIndex="1" HorizontalAlignment="Stretch">
-                  <ComboBoxItem Content="仅本地 (127.0.0.1)"/>
-                  <ComboBoxItem Content="CF 临时域名（无需登录）"/>
-                  <ComboBoxItem Content="CF 自有域名（需已登录 CF）"/>
-                </ComboBox>
-              </StackPanel>
-
-              <Grid x:Name="NamedTunnelPanel" ColumnDefinitions="*,12,*" IsVisible="False">
-                <StackPanel Spacing="4">
-                  <TextBlock Text="隧道名称" Classes="eyebrow"/>
-                  <TextBox x:Name="SignalTunnelBox" PlaceholderText="例如 remote-signal"/>
-                </StackPanel>
-                <StackPanel Grid.Column="2" Spacing="4">
-                  <TextBlock Text="完整公网域名" Classes="eyebrow"/>
-                  <TextBox x:Name="SignalHostnameBox" PlaceholderText="例如 signal.example.com"/>
-                </StackPanel>
-              </Grid>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="11,6">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Text="ID" Classes="muted" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <TextBlock x:Name="DeviceIdBadgeText" Text="—" FontSize="12" FontWeight="SemiBold" FontFamily="Consolas, Menlo, monospace" VerticalAlignment="Center"/>
             </StackPanel>
           </Border>
+          <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="14" Padding="12,6">
+            <StackPanel Orientation="Horizontal" Spacing="7">
+              <Ellipse x:Name="PathStatusDot" Width="8" Height="8" Fill="#8396B0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="PathStatusText" Text="未连接" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Grid>
 
-          <Grid ColumnDefinitions="*,Auto">
-            <WrapPanel VerticalAlignment="Center">
-              <Button x:Name="StartHostButton" Classes="primary" Content="开启信令服务" Click="StartHost_Click" Margin="0,0,8,0"/>
-              <Button x:Name="StopHostButton" Classes="secondary" Content="关闭信令服务" Click="StopHost_Click" IsEnabled="False" Margin="0,0,8,0"/>
-              <Button x:Name="CopyHostUrlButton" Classes="quiet" Content="复制信令地址" Click="CopyHostUrl_Click" IsEnabled="False"/>
-            </WrapPanel>
-            <TextBlock x:Name="HostUrlText" Grid.Column="1" Classes="muted" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+      <!-- Incoming Pairing Authorization Banner -->
+      <Border x:Name="IncomingPairPanel" IsVisible="False" Background="{DynamicResource AccentSoftBrush}" BorderBrush="#1677FF" BorderThickness="1.5" CornerRadius="16" Padding="16,14">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+          <Border Width="38" Height="38" CornerRadius="12" Background="#201677FF" VerticalAlignment="Center">
+            <Path Width="18" Height="18" Stretch="Uniform" Data="M12,2 L4,5 V11 C4,16.5 7.4,21.6 12,23 C16.6,21.6 20,16.5 20,11 V5 L12,2 Z" Fill="#1677FF"/>
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+            <TextBlock Text="收到远端控制请求" FontWeight="Bold" FontSize="14"/>
+            <TextBlock x:Name="IncomingPairText" Classes="muted" TextWrapping="Wrap" FontSize="12"/>
+          </StackPanel>
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="primary" Content="允许连接" Click="AcceptPair_Click"/>
+            <Button Classes="secondary danger" Content="拒绝" Click="RejectPair_Click"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- Primary Split Action Cards: Host & Controller -->
+      <Grid ColumnDefinitions="*,14,*">
+        <!-- Host Card -->
+        <Border Classes="surface" Padding="20">
+          <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="Auto,*">
+              <Border Width="40" Height="40" CornerRadius="12" Background="#1A36B58B" Margin="0,0,12,0">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z" Fill="#2CA57B"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="被控端 · 共享本机" FontWeight="Bold" FontSize="15"/>
+                <TextBlock Text="生成一次性配对码并发给控制端" Classes="muted" FontSize="12"/>
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox x:Name="HostPairingCodeBox" IsReadOnly="True" FontSize="15" FontWeight="Bold"
+                       FontFamily="Consolas, Menlo, monospace" LetterSpacing="2" PlaceholderText="点击右侧生成配对码"/>
+              <Button x:Name="GeneratePairingButton" Grid.Column="1" Classes="secondary" Content="生成配对码" Click="GeneratePairing_Click"/>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,8,*">
+              <Button x:Name="CopyShareCodeButton" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Content="复制分享码" Click="CopyShareCode_Click" IsEnabled="False"/>
+              <Button x:Name="ExportPtlinkButton" Grid.Column="2" Classes="secondary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                      Content="保存 .ptlink" Click="ExportPtlink_Click" IsEnabled="False"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+
+        <!-- Controller Card -->
+        <Border Grid.Column="2" Classes="surface" Padding="20">
+          <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="Auto,*">
+              <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,12,0">
+                <Path Width="20" Height="20" Stretch="Uniform" Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z M9.5,7 L15.5,10.2 L12.8,11.1 L11.8,13.8 Z" Fill="#1677FF"/>
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="控制端 · 连接远端" FontWeight="Bold" FontSize="15"/>
+                <TextBlock Text="输入对方配对码，或直接粘贴一键分享码" Classes="muted" FontSize="12"/>
+              </StackPanel>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox x:Name="ConnectPairingCodeBox" FontSize="14" FontWeight="SemiBold"
+                       FontFamily="Consolas, Menlo, monospace" LetterSpacing="1.5" PlaceholderText="输入配对码 / 粘贴分享码"/>
+              <Button x:Name="ConnectPeerButton" Grid.Column="1" Classes="primary" Content="发起配对连接" Click="ConnectPeer_Click"/>
+            </Grid>
+
+            <Grid ColumnDefinitions="*,Auto">
+              <Button x:Name="OpenViewerButton" Classes="primary" Content="打开远程窗口" Click="OpenViewer_Click" IsVisible="False" HorizontalAlignment="Left"/>
+              <Button x:Name="StopSessionButton" Grid.Column="1" Classes="secondary danger" Content="即时停止" Click="StopSession_Click" IsEnabled="False" HorizontalAlignment="Right"/>
+            </Grid>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <!-- Compact Signaling & Tunnel Bar -->
+      <Border Classes="surface" Padding="18,14">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+              <Border Width="32" Height="32" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}">
+                <Path Width="16" Height="16" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z" Stroke="#1677FF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+              </Border>
+              <StackPanel Spacing="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <TextBlock Text="信令服务" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                  <Border Background="{DynamicResource SoftBrush}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <Ellipse x:Name="HostStatusDot" Width="6" Height="6" Fill="#8396B0" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="HostStatusText" Text="未启动" FontSize="11" FontWeight="SemiBold"/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+                <TextBlock x:Name="HostUrlText" Text="CF 仅作 WSS 握手入口，启动后自动填入地址" Classes="muted" FontSize="11.5" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+              </StackPanel>
+            </StackPanel>
+
+            <ComboBox x:Name="ExposureModeBox" Grid.Column="1" SelectedIndex="1" HorizontalAlignment="Right" MinWidth="210" VerticalAlignment="Center">
+              <ComboBoxItem Content="仅本地 (127.0.0.1)"/>
+              <ComboBoxItem Content="CF 临时域名（无需登录）"/>
+              <ComboBoxItem Content="CF 自有域名（需已登录 CF）"/>
+            </ComboBox>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button x:Name="StartHostButton" Classes="primary" Content="开启信令服务" Click="StartHost_Click"/>
+              <Button x:Name="StopHostButton" Classes="secondary" Content="关闭信令服务" Click="StopHost_Click" IsEnabled="False"/>
+              <Button x:Name="CopyHostUrlButton" Classes="quiet" Content="复制地址" Click="CopyHostUrl_Click" IsEnabled="False"/>
+            </StackPanel>
+          </Grid>
+
+          <Grid x:Name="NamedTunnelPanel" ColumnDefinitions="*,12,*" IsVisible="False">
+            <StackPanel Spacing="4">
+              <TextBlock Text="隧道名称" Classes="eyebrow"/>
+              <TextBox x:Name="SignalTunnelBox" PlaceholderText="例如 remote-signal"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="4">
+              <TextBlock Text="完整公网域名" Classes="eyebrow"/>
+              <TextBox x:Name="SignalHostnameBox" PlaceholderText="例如 signal.example.com"/>
+            </StackPanel>
+          </Grid>
+
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+            <TextBlock Text="信令服务地址" Classes="eyebrow" VerticalAlignment="Center"/>
+            <TextBox x:Name="SignalingUrlBox" Grid.Column="1" Text="ws://127.0.0.1:9090/ws"
+                     FontFamily="Consolas, Menlo, monospace" FontSize="12.5" Padding="10,7"
+                     PlaceholderText="wss://xxxx.trycloudflare.com/ws"/>
           </Grid>
         </StackPanel>
       </Border>
 
-      <!-- Card 2: Pairing & Remote Session -->
-      <Border Classes="surface" Padding="22">
-        <StackPanel Spacing="16">
-          <Grid ColumnDefinitions="Auto,*,Auto">
-            <Border Width="44" Height="44" CornerRadius="13" Background="{DynamicResource AccentSoftBrush}" Margin="0,0,14,0">
-              <Path Width="22" Height="22" Stretch="Uniform" Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z M9.5,7 L15.5,10.2 L12.8,11.1 L11.8,13.8 Z" Fill="#3087EF"/>
-            </Border>
-            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-              <TextBlock Text="远程会话与配对" FontWeight="SemiBold" FontSize="16"/>
-              <TextBlock Text="被控端生成配对码，控制端输入后发起连接；确认指纹后开启独立远程窗口。" Classes="muted" FontSize="12"/>
-            </StackPanel>
-            <Border Grid.Column="2" Background="{DynamicResource SoftBrush}" CornerRadius="16" Padding="12,6" VerticalAlignment="Center">
-              <StackPanel Orientation="Horizontal" Spacing="7">
-                <Ellipse x:Name="PathStatusDot" Width="7" Height="7" Fill="#8396B0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="PathStatusText" Text="未连接" FontSize="12" FontWeight="SemiBold"/>
-              </StackPanel>
-            </Border>
-          </Grid>
-
-          <StackPanel Spacing="4">
-            <TextBlock Text="信令服务地址" Classes="eyebrow"/>
-            <TextBox x:Name="SignalingUrlBox" Text="ws://127.0.0.1:9090/ws" PlaceholderText="wss://xxxx.trycloudflare.com/ws"/>
-          </StackPanel>
-
-          <Grid ColumnDefinitions="*,14,*">
-            <!-- Host Role Panel -->
-            <Border Classes="inset" Padding="14" CornerRadius="12">
-              <StackPanel Spacing="10">
-                <TextBlock Text="被控端 · 共享本机" FontWeight="SemiBold" FontSize="13"/>
-                <TextBlock Text="生成一次性配对码并发给控制端" Classes="muted" FontSize="11"/>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <TextBox x:Name="HostPairingCodeBox" IsReadOnly="True" FontWeight="Bold" LetterSpacing="1.5" PlaceholderText="点击右侧生成"/>
-                  <Button x:Name="GeneratePairingButton" Grid.Column="1" Classes="secondary" Content="生成配对码" Click="GeneratePairing_Click"/>
-                </Grid>
-                <WrapPanel>
-                  <Button x:Name="CopyShareCodeButton" Classes="quiet" Content="复制分享码" Click="CopyShareCode_Click" IsEnabled="False" Margin="0,0,6,0"/>
-                  <Button x:Name="ExportPtlinkButton" Classes="quiet" Content="保存 .ptlink" Click="ExportPtlink_Click" IsEnabled="False"/>
-                </WrapPanel>
-              </StackPanel>
-            </Border>
-
-            <!-- Controller Role Panel -->
-            <Border Grid.Column="2" Classes="inset" Padding="14" CornerRadius="12">
-              <StackPanel Spacing="10">
-                <TextBlock Text="控制端 · 连接远端" FontWeight="SemiBold" FontSize="13"/>
-                <TextBlock Text="输入对方提供的一次性配对码" Classes="muted" FontSize="11"/>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                  <TextBox x:Name="ConnectPairingCodeBox" FontWeight="SemiBold" LetterSpacing="1.5" PlaceholderText="输入对端配对码"/>
-                  <Button x:Name="ConnectPeerButton" Grid.Column="1" Classes="primary" Content="发起配对连接" Click="ConnectPeer_Click"/>
-                </Grid>
-              </StackPanel>
-            </Border>
-          </Grid>
-
-          <Grid ColumnDefinitions="*,14,*,14,*">
-            <StackPanel Spacing="4">
+      <!-- Compact Session Settings Strip -->
+      <Border Classes="surface" Padding="18,14">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="1.1*,16,1*,16,1*">
+            <StackPanel Spacing="5">
               <TextBlock Text="会话控制模式" Classes="eyebrow"/>
               <ComboBox x:Name="ModeBox" SelectedIndex="0" HorizontalAlignment="Stretch">
                 <ComboBoxItem Content="仅查看（View Only）"/>
@@ -125,41 +173,37 @@
             <StackPanel Grid.Column="2" Spacing="4">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="目标码率" Classes="eyebrow"/>
-                <TextBlock x:Name="BitrateValueText" Grid.Column="1" Text="4000 kbps" Classes="muted" FontSize="11"/>
+                <Border Grid.Column="1" Background="{DynamicResource SoftBrush}" CornerRadius="6" Padding="6,1">
+                  <TextBlock x:Name="BitrateValueText" Text="4000 kbps" FontSize="11" FontWeight="SemiBold"/>
+                </Border>
               </Grid>
               <Slider x:Name="BitrateSlider" Minimum="500" Maximum="16000" Value="4000"/>
             </StackPanel>
             <StackPanel Grid.Column="4" Spacing="4">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Text="目标帧率" Classes="eyebrow"/>
-                <TextBlock x:Name="FpsValueText" Grid.Column="1" Text="15 FPS" Classes="muted" FontSize="11"/>
+                <Border Grid.Column="1" Background="{DynamicResource SoftBrush}" CornerRadius="6" Padding="6,1">
+                  <TextBlock x:Name="FpsValueText" Text="15 FPS" FontSize="11" FontWeight="SemiBold"/>
+                </Border>
               </Grid>
               <Slider x:Name="FpsSlider" Minimum="5" Maximum="60" Value="15"/>
             </StackPanel>
           </Grid>
 
-          <Border x:Name="IncomingPairPanel" IsVisible="False" Background="{DynamicResource AccentSoftBrush}" BorderBrush="#403087EF" BorderThickness="1" CornerRadius="12" Padding="16">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-              <StackPanel Spacing="4" VerticalAlignment="Center">
-                <TextBlock Text="收到远端控制请求" FontWeight="SemiBold" FontSize="13"/>
-                <TextBlock x:Name="IncomingPairText" Classes="muted" TextWrapping="Wrap" FontSize="12"/>
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <ToggleSwitch x:Name="AllowClipboardBox" IsChecked="False" OnContent="剪贴板同步已开启" OffContent="剪贴板同步已关闭"/>
+                <TextBlock Text="仅在双方开启时经 E2EE 加密同步文本" Classes="muted" FontSize="11.5" VerticalAlignment="Center"/>
               </StackPanel>
-              <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-                <Button Classes="primary" Content="允许连接" Click="AcceptPair_Click" Margin="0,0,8,0"/>
-                <Button Classes="quiet danger" Content="拒绝" Click="RejectPair_Click"/>
-              </WrapPanel>
+              <Button x:Name="SyncClipboardButton" Grid.Column="1" Classes="secondary" Content="发送剪贴板" Click="SyncClipboard_Click" IsEnabled="False"/>
             </Grid>
           </Border>
-
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBlock x:Name="SessionStatusText" Classes="muted" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center"/>
-            <WrapPanel Grid.Column="1">
-              <Button x:Name="OpenViewerButton" Classes="primary" Content="打开远程窗口" Click="OpenViewer_Click" IsVisible="False" Margin="0,0,8,0"/>
-              <Button x:Name="StopSessionButton" Classes="quiet danger" Content="即时停止" Click="StopSession_Click" IsEnabled="False"/>
-            </WrapPanel>
-          </Grid>
         </StackPanel>
       </Border>
+
+      <!-- Subtle Status Bar -->
+      <TextBlock x:Name="SessionStatusText" Classes="muted" TextWrapping="Wrap" FontSize="12" Margin="4,0"/>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

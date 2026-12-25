@@ -119,4 +119,285 @@ public sealed class RemoteControlPlatformTests
         Assert.True(client.TryForwardToExisting(@"C:\demo\test.ptlink"));
         Assert.Equal(@"C:\demo\test.ptlink", await received.Task.WaitAsync(TimeSpan.FromSeconds(3)));
     }
+
+    [Fact]
+    public void RemoteSessionCipher_PerformsSignedEcdh_AndAuthenticatesAesGcm()
+    {
+        using var hostId = new DeviceIdentity();
+        using var ctrlId = new DeviceIdentity();
+        using var hostCipher = new RemoteSessionCipher();
+        using var ctrlCipher = new RemoteSessionCipher();
+        const string sid = "session-e2ee-test";
+
+        var hostSig = hostCipher.SignEphemeralKey(hostId, sid);
+        var ctrlSig = ctrlCipher.SignEphemeralKey(ctrlId, sid);
+        Assert.True(RemoteSessionCipher.VerifyPeerEphemeralKey(hostId.PublicKeySpkiBase64, sid, hostCipher.EphemeralPublicKeyBase64, hostSig));
+        Assert.False(RemoteSessionCipher.VerifyPeerEphemeralKey(ctrlId.PublicKeySpkiBase64, sid, hostCipher.EphemeralPublicKeyBase64, hostSig));
+
+        hostCipher.DeriveSharedKey(ctrlCipher.EphemeralPublicKeyBase64, sid);
+        ctrlCipher.DeriveSharedKey(hostCipher.EphemeralPublicKeyBase64, sid);
+        Assert.True(hostCipher.IsReady);
+        Assert.True(ctrlCipher.IsReady);
+
+        var plaintext = "hello-remote-desktop-你好"u8.ToArray();
+        var aad = "frame:1"u8.ToArray();
+        var encrypted = hostCipher.Encrypt(plaintext, aad);
+        Assert.Equal(plaintext, ctrlCipher.Decrypt(encrypted, aad));
+
+        encrypted[^1] ^= 0xFF;
+        Assert.ThrowsAny<System.Security.Cryptography.CryptographicException>(() => ctrlCipher.Decrypt(encrypted, aad));
+    }
+
+    [Fact]
+    public void RemoteBinaryFrame_And_FrameChangeDetector_RoundtripAndSkipStaticFrames()
+    {
+        var payload = new byte[] { 0xFF, 0xD8, 0x01, 0x02, 0x03 };
+        var packet = RemoteBinaryFrame.Pack("sess42", 1280, 720, RemoteBinaryFrame.FlagJpeg | RemoteBinaryFrame.FlagEncrypted, 99, payload);
+
+        Assert.True(RemoteBinaryFrame.TryExtractSessionId(packet, out var extractedSid));
+        Assert.Equal("sess42", extractedSid);
+        Assert.True(RemoteBinaryFrame.TryUnpack(packet, out var parsed));
+        Assert.NotNull(parsed);
+        Assert.Equal(1280, parsed!.Width);
+        Assert.Equal(720, parsed.Height);
+        Assert.Equal(99u, parsed.Sequence);
+        Assert.True(parsed.IsJpeg);
+        Assert.True(parsed.IsEncrypted);
+        Assert.Equal(payload, parsed.Payload);
+
+        var detector = new FrameChangeDetector();
+        var frameA = new byte[4096];
+        Assert.True(detector.ShouldSend(frameA, TimeSpan.FromSeconds(5)));
+        Assert.False(detector.ShouldSend(frameA, TimeSpan.FromSeconds(5)));
+        frameA[256] = 0xAB;
+        Assert.True(detector.ShouldSend(frameA, TimeSpan.FromSeconds(5)));
+        Assert.True(detector.ShouldSend(frameA, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task LanDirectTransport_AuthenticatesAndDeliversBinaryFramesOverLoopback()
+    {
+        await using var host = new LanDirectTransport();
+        await using var controller = new LanDirectTransport();
+        var received = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        controller.FrameReceived += (_, data) => received.TrySetResult(data);
+
+        var candidates = host.StartHostListener("sess-lan", "fp-123456");
+        Assert.Contains(candidates, c => c.StartsWith("127.0.0.1:", StringComparison.Ordinal));
+
+        var connected = await controller.TryConnectControllerAsync([$"127.0.0.1:{host.BoundPort}"], "sess-lan", "fp-123456", timeoutMs: 1000);
+        Assert.True(connected);
+        Assert.True(controller.IsConnected);
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(2);
+        while (!host.IsConnected && DateTimeOffset.UtcNow < deadline) await Task.Delay(20);
+        Assert.True(host.IsConnected);
+
+        var sample = RemoteBinaryFrame.Pack("sess-lan", 640, 360, RemoteBinaryFrame.FlagJpeg, 7, [1, 2, 3, 4]);
+        await host.SendFrameAsync(sample);
+        Assert.Equal(sample, await received.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public async Task RemoteControlClient_EndToEnd_E2eeBinaryFrames_ModeSync_Monitors_Clipboard_AndUnicodeInput()
+    {
+        var dirA = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        var dirB = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var server = new RemoteSignalingServer();
+            await server.StartAsync(System.Net.IPAddress.Loopback, 0);
+            var wsUrl = server.WebSocketUri.ToString();
+
+            await using var host = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(dirA));
+            await using var ctrl = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(dirB));
+
+            var codeTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var incomingTcs = new TaskCompletionSource<IncomingPairingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hostE2eeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ctrlE2eeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var frameTcs = new TaskCompletionSource<EncodedRemoteFrame>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ackTelemetryTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var modeSyncTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var monitorListTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var monitorSelTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var clipTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var inputTcs = new TaskCompletionSource<RemoteInputEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            host.PairingCodeCreated += (_, c) => codeTcs.TrySetResult(c);
+            host.IncomingPairingRequested += (_, req) => incomingTcs.TrySetResult(req);
+            host.E2eeReady += (_, _) => hostE2eeTcs.TrySetResult(true);
+            host.TelemetryUpdated += (_, t) => { if (t.RttMs > 0) ackTelemetryTcs.TrySetResult(t.RttMs); };
+            host.MonitorSelectedByPeer += (_, idx) => monitorSelTcs.TrySetResult(idx);
+            host.InputReceived += (_, ev) => inputTcs.TrySetResult(ev);
+
+            ctrl.E2eeReady += (_, _) => ctrlE2eeTcs.TrySetResult(true);
+            ctrl.FrameReceived += (_, f) => frameTcs.TrySetResult(f);
+            ctrl.HostModeSynced += (_, allow) => modeSyncTcs.TrySetResult(allow);
+            ctrl.MonitorListReceived += (_, count) => monitorListTcs.TrySetResult(count);
+            ctrl.ClipboardReceived += (_, txt) => clipTcs.TrySetResult(txt);
+
+            await host.CreatePairingCodeAsync(wsUrl);
+            var code = await codeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await ctrl.RequestPairingAsync(wsUrl, code, new RemoteSessionPermissions(AllowControl: true));
+            var req = await incomingTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+            await host.AcceptPairingAsync(req.SessionId, req.SessionFingerprint, new RemoteSessionPermissions(AllowControl: true));
+            Assert.True(await hostE2eeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.True(await ctrlE2eeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.True(await modeSyncTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            var jpegBytes = new byte[] { 0xFF, 0xD8, 0xDE, 0xAD, 0xBE, 0xEF };
+            await host.SendEncodedFrameAsync(800, 600, "jpeg", jpegBytes);
+            var receivedFrame = await frameTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal("jpeg", receivedFrame.Encoding);
+            Assert.Equal(jpegBytes, receivedFrame.Payload);
+            Assert.True(await ackTelemetryTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)) >= 1);
+
+            await host.SendMonitorListAsync(2);
+            Assert.Equal(2, await monitorListTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            await ctrl.SendSelectMonitorAsync(1);
+            Assert.Equal(1, await monitorSelTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            await host.SendClipboardAsync("剪贴板同步测试-E2EE");
+            Assert.Equal("剪贴板同步测试-E2EE", await clipTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            await ctrl.SendInputAsync(new RemoteInputEvent(RemoteInputKind.TextInput, Text: "你好世界"));
+            var receivedInput = await inputTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(RemoteInputKind.TextInput, receivedInput.Kind);
+            Assert.Equal("你好世界", receivedInput.Text);
+        }
+        finally
+        {
+            if (Directory.Exists(dirA)) Directory.Delete(dirA, true);
+            if (Directory.Exists(dirB)) Directory.Delete(dirB, true);
+        }
+    }
+
+    [Fact]
+    public void DesktopPlatformFactory_And_AdaptiveEncoder_WorkOnCurrentOs()
+    {
+        var info = DesktopPlatformFactory.InspectCurrentPlatform();
+        Assert.True(info.Supported);
+        var capture = DesktopPlatformFactory.CreateCapture();
+        Assert.NotEmpty(capture.GetMonitors());
+        Assert.NotNull(DesktopPlatformFactory.CreateInputInjector());
+        Assert.Equal(25, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(500, -20));
+    }
+
+    [Fact]
+    public async Task LanDirectTransport_SupportsIpv6DualStack_AndClassifiesGlobalUnicast()
+    {
+        Assert.True(LanDirectTransport.IsGlobalUnicastIpv6(System.Net.IPAddress.Parse("240e:390:1::1")));
+        Assert.True(LanDirectTransport.IsGlobalUnicastIpv6(System.Net.IPAddress.Parse("2606:4700:4700::1111")));
+        Assert.False(LanDirectTransport.IsGlobalUnicastIpv6(System.Net.IPAddress.Parse("fe80::1")));
+        Assert.False(LanDirectTransport.IsGlobalUnicastIpv6(System.Net.IPAddress.Parse("fc00::1")));
+        Assert.False(LanDirectTransport.IsGlobalUnicastIpv6(System.Net.IPAddress.IPv6Loopback));
+        Assert.False(LanDirectTransport.IsGlobalUnicastIpv6(System.Net.IPAddress.Parse("192.168.1.1")));
+
+        await using var host = new LanDirectTransport();
+        await using var ctrl = new LanDirectTransport();
+        var received = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ctrl.FrameReceived += (_, b) => received.TrySetResult(b);
+
+        var candidates = host.StartHostListener("sess-v6", "fp-v6");
+        Assert.Contains(candidates, c => c.StartsWith("[::1]:", StringComparison.Ordinal));
+
+        var ok = await ctrl.TryConnectControllerAsync([$"[::1]:{host.BoundPort}"], "sess-v6", "fp-v6", timeoutMs: 1000);
+        Assert.True(ok);
+        Assert.True(ctrl.IsIpv6Connection);
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(2);
+        while (!host.IsConnected && DateTimeOffset.UtcNow < deadline) await Task.Delay(20);
+        Assert.True(host.IsConnected);
+
+        var payload = RemoteBinaryFrame.Pack("sess-v6", 320, 240, RemoteBinaryFrame.FlagJpeg, 1, [9, 8, 7]);
+        await host.SendFrameAsync(payload);
+        Assert.Equal(payload, await received.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+    }
+
+    [Fact]
+    public async Task StunClient_EncodesDecodesXorMappedAddress_AndDiscoversFromMockServer()
+    {
+        var txId = new byte[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+        var expectedV4 = new System.Net.IPEndPoint(System.Net.IPAddress.Parse("203.0.113.42"), 54321);
+        var respV4 = StunClient.BuildBindingResponse(txId, expectedV4);
+        Assert.True(StunClient.TryParseBindingResponse(respV4, txId, out var parsedV4));
+        Assert.Equal(expectedV4, parsedV4);
+
+        var expectedV6 = new System.Net.IPEndPoint(System.Net.IPAddress.Parse("240e:390::cafe"), 45678);
+        var respV6 = StunClient.BuildBindingResponse(txId, expectedV6);
+        Assert.True(StunClient.TryParseBindingResponse(respV6, txId, out var parsedV6));
+        Assert.Equal(expectedV6, parsedV6);
+
+        // Live loopback mock STUN server test
+        using var mockServer = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        var serverPort = ((System.Net.IPEndPoint)mockServer.Client.LocalEndPoint!).Port;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var serverTask = Task.Run(async () =>
+        {
+            var req = await mockServer.ReceiveAsync(cts.Token);
+            var reqTxId = req.Buffer.AsSpan(8, 12).ToArray();
+            var reply = StunClient.BuildBindingResponse(reqTxId, req.RemoteEndPoint);
+            await mockServer.SendAsync(reply, req.RemoteEndPoint, cts.Token);
+        }, cts.Token);
+
+        using var clientUdp = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        var clientPort = ((System.Net.IPEndPoint)clientUdp.Client.LocalEndPoint!).Port;
+        var discovered = await StunClient.DiscoverPublicEndpointAsync(clientUdp, [$"127.0.0.1:{serverPort}"], timeoutMs: 1500, cts.Token);
+        await serverTask;
+        Assert.NotNull(discovered);
+        Assert.Equal(clientPort, discovered!.Port);
+    }
+
+    [Fact]
+    public async Task UdpHolePunchTransport_SimultaneousPunch_AndMultiChunkFrameReassembly()
+    {
+        // Spin up a fast loopback mock STUN server
+        using var mockStun = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        var stunPort = ((System.Net.IPEndPoint)mockStun.Client.LocalEndPoint!).Port;
+        using var stunCts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (!stunCts.IsCancellationRequested)
+                {
+                    var req = await mockStun.ReceiveAsync(stunCts.Token);
+                    var reply = StunClient.BuildBindingResponse(req.Buffer.AsSpan(8, 12), req.RemoteEndPoint);
+                    await mockStun.SendAsync(reply, req.RemoteEndPoint, stunCts.Token);
+                }
+            }
+            catch { }
+        }, stunCts.Token);
+
+        await using var peerA = new UdpHolePunchTransport();
+        await using var peerB = new UdpHolePunchTransport();
+        var connectedA = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connectedB = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var receivedFrame = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        peerA.Connected += (_, _) => connectedA.TrySetResult(true);
+        peerB.Connected += (_, _) => connectedB.TrySetResult(true);
+        peerB.FrameReceived += (_, frame) => receivedFrame.TrySetResult(frame);
+
+        var candsA = await peerA.StartAndGatherCandidatesAsync("sess-udp", "fp-udp", [$"127.0.0.1:{stunPort}"], stunTimeoutMs: 1000);
+        var candsB = await peerB.StartAndGatherCandidatesAsync("sess-udp", "fp-udp", [$"127.0.0.1:{stunPort}"], stunTimeoutMs: 1000);
+        Assert.NotNull(peerA.PublicEndPoint);
+        Assert.NotNull(peerB.PublicEndPoint);
+
+        peerA.StartPunching(candsB, durationMs: 3000);
+        peerB.StartPunching(candsA, durationMs: 3000);
+
+        Assert.True(await connectedA.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+        Assert.True(await connectedB.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+        // Send a 12 KiB frame that requires >10 UDP chunks to verify MTU fragmentation + reassembly
+        var bigPayload = new byte[12 * 1024];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(bigPayload);
+        await peerA.SendFrameAsync(bigPayload);
+
+        var reassembled = await receivedFrame.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(bigPayload, reassembled);
+    }
 }

@@ -15,9 +15,12 @@ public partial class RemoteViewerWindow : Window
 {
     public event EventHandler<RemoteControlMode>? ModeChanged;
     public event EventHandler<RemoteInputEvent>? InputGenerated;
+    public event EventHandler<int>? MonitorSelected;
     public event EventHandler? StopRequested;
 
     private bool _allowControl;
+    private bool _hostAllowsControl = true;
+    private bool _updatingMonitors;
     private WindowState _restoreState = WindowState.Normal;
     private WriteableBitmap? _reusableBgra;
     private Bitmap? _currentDecodedBitmap;
@@ -27,6 +30,7 @@ public partial class RemoteViewerWindow : Window
         InitializeComponent();
         KeyDown += OnWindowKeyDown;
         KeyUp += OnWindowKeyUp;
+        TextInput += OnWindowTextInput;
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty)
@@ -48,6 +52,39 @@ public partial class RemoteViewerWindow : Window
         Title = $"远程桌面 ({fingerprint}) - Platform Tools";
         HeaderStatusText.Text = $"指纹 {fingerprint} · 等待画面";
         SetMode(mode, notify: false);
+    }
+
+    public void UpdateTelemetry(ConnectionPathMode pathMode, int rttMs, bool e2eeReady, string? pathLabelOverride = null)
+    {
+        var pathLabel = !string.IsNullOrWhiteSpace(pathLabelOverride)
+            ? pathLabelOverride
+            : (pathMode == ConnectionPathMode.Direct ? "直连" : "中继");
+        var lockPrefix = e2eeReady ? "E2EE · " : "";
+        TelemetryBadgeText.Text = rttMs > 0 ? $"{lockPrefix}{pathLabel} · {rttMs} ms" : $"{lockPrefix}{pathLabel}";
+    }
+
+    public void UpdateMonitorCount(int count)
+    {
+        _updatingMonitors = true;
+        try
+        {
+            MonitorBox.Items.Clear();
+            var total = Math.Max(1, count);
+            for (var i = 0; i < total; i++)
+                MonitorBox.Items.Add($"显示器 {i + 1}");
+            MonitorBox.SelectedIndex = 0;
+            MonitorBox.IsVisible = total > 1;
+        }
+        finally { _updatingMonitors = false; }
+    }
+
+    public void SetHostAllowedControl(bool allowed)
+    {
+        _hostAllowsControl = allowed;
+        AllowControlButton.IsEnabled = allowed;
+        AllowControlButton.Content = allowed ? "允许控制" : "被控端锁定";
+        if (!allowed && _allowControl)
+            SetMode(RemoteControlMode.ViewOnly, notify: false);
     }
 
     public void RenderEncodedFrame(EncodedRemoteFrame encoded)
@@ -95,9 +132,31 @@ public partial class RemoteViewerWindow : Window
     }
 
     private void ViewOnly_Click(object? sender, RoutedEventArgs e) => SetMode(RemoteControlMode.ViewOnly, notify: true);
-    private void AllowControl_Click(object? sender, RoutedEventArgs e) => SetMode(RemoteControlMode.AllowControl, notify: true);
+    private void AllowControl_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_hostAllowsControl) SetMode(RemoteControlMode.AllowControl, notify: true);
+    }
     private void CollapseHud_Click(object? sender, RoutedEventArgs e) => SetHudCollapsed(true);
     private void ExpandHud_Click(object? sender, RoutedEventArgs e) => SetHudCollapsed(false);
+
+    private void MonitorBox_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingMonitors || MonitorBox.SelectedIndex < 0) return;
+        MonitorSelected?.Invoke(this, MonitorBox.SelectedIndex);
+    }
+
+    private void ShortcutWinD_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x5B, 0x44);
+    private void ShortcutAltTab_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x12, 0x09);
+    private void ShortcutTaskMgr_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x11, 0x10, 0x1B);
+
+    private void EmitKeyCombo(params int[] virtualKeys)
+    {
+        if (!_allowControl) return;
+        foreach (var vk in virtualKeys)
+            InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.KeyDown, ButtonOrKeyCode: vk));
+        for (var i = virtualKeys.Length - 1; i >= 0; i--)
+            InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.KeyUp, ButtonOrKeyCode: virtualKeys[i]));
+    }
 
     private void SetHudCollapsed(bool collapsed)
     {
@@ -107,13 +166,22 @@ public partial class RemoteViewerWindow : Window
 
     private void SetMode(RemoteControlMode mode, bool notify)
     {
-        _allowControl = mode == RemoteControlMode.AllowControl;
+        _allowControl = mode == RemoteControlMode.AllowControl && _hostAllowsControl;
         ViewOnlyButton.Classes.Set("active", !_allowControl);
         AllowControlButton.Classes.Set("active", _allowControl);
-        if (notify) ModeChanged?.Invoke(this, mode);
+        ShortcutsPanel.IsVisible = _allowControl;
+        if (notify) ModeChanged?.Invoke(this, _allowControl ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly);
     }
 
     private void Fullscreen_Click(object? sender, RoutedEventArgs e) => ToggleFullscreen();
+
+    private void OnWindowTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (!_allowControl || string.IsNullOrEmpty(e.Text)) return;
+        if (e.Text.Length == 1 && char.IsControl(e.Text[0])) return;
+        InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.TextInput, Text: e.Text));
+        e.Handled = true;
+    }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
@@ -130,7 +198,8 @@ public partial class RemoteViewerWindow : Window
             e.Handled = true;
             return;
         }
-        if (_allowControl && TryMapKeyToVirtualKey(e.Key, out var vk))
+        var hasCommandModifier = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0;
+        if (_allowControl && (hasCommandModifier || IsNonPrintableKey(e.Key)) && TryMapKeyToVirtualKey(e.Key, out var vk))
         {
             InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.KeyDown, ButtonOrKeyCode: vk));
             e.Handled = true;
@@ -139,12 +208,21 @@ public partial class RemoteViewerWindow : Window
 
     private void OnWindowKeyUp(object? sender, KeyEventArgs e)
     {
-        if (_allowControl && e.Key != Key.F11 && TryMapKeyToVirtualKey(e.Key, out var vk))
+        var hasCommandModifier = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) != 0;
+        if (_allowControl && e.Key != Key.F11 && (hasCommandModifier || IsNonPrintableKey(e.Key)) && TryMapKeyToVirtualKey(e.Key, out var vk))
         {
             InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.KeyUp, ButtonOrKeyCode: vk));
             e.Handled = true;
         }
     }
+
+    private static bool IsNonPrintableKey(Key key) => key is
+        Key.Back or Key.Tab or Key.Enter or Key.Escape or
+        Key.LeftShift or Key.RightShift or Key.LeftCtrl or Key.RightCtrl or
+        Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin or Key.CapsLock or
+        Key.PageUp or Key.PageDown or Key.End or Key.Home or
+        Key.Left or Key.Up or Key.Right or Key.Down or Key.Insert or Key.Delete or
+        (>= Key.F1 and <= Key.F12);
 
     private void ToggleFullscreen()
     {

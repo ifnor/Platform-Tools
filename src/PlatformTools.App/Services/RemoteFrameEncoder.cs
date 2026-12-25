@@ -11,10 +11,10 @@ namespace PlatformTools.App.Services;
 /// </summary>
 internal static class RemoteFrameEncoder
 {
-    public static int QualityForBitrate(int bitrateKbps) =>
-        Math.Clamp(35 + (bitrateKbps - 500) * 50 / 15500, 35, 85);
+    public static int QualityForBitrate(int bitrateKbps, int adaptiveOffset = 0) =>
+        Math.Clamp(35 + (bitrateKbps - 500) * 50 / 15500 + adaptiveOffset, 25, 85);
 
-    public static (string Encoding, byte[] Payload) Encode(RemoteScreenFrame frame, int bitrateKbps)
+    public static (string Encoding, byte[] Payload) Encode(RemoteScreenFrame frame, int bitrateKbps, int adaptiveQualityOffset = 0)
     {
         try
         {
@@ -25,7 +25,7 @@ internal static class RemoteFrameEncoder
                 using var image = SKImage.FromPixels(info, handle.AddrOfPinnedObject(), frame.Width * 4);
                 if (image is not null)
                 {
-                    using var data = image.Encode(SKEncodedImageFormat.Jpeg, QualityForBitrate(bitrateKbps));
+                    using var data = image.Encode(SKEncodedImageFormat.Jpeg, QualityForBitrate(bitrateKbps, adaptiveQualityOffset));
                     if (data is not null) return ("jpeg", data.ToArray());
                 }
             }
