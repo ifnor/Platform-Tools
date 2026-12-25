@@ -50,6 +50,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         public DateTimeOffset ExpiresAt { get; } = expiresAt;
         public bool Authorized { get; set; }
         public bool Revoked { get; set; }
+        public string? ResumeToken { get; set; }
         public int CandidateCount;
     }
 
@@ -214,7 +215,10 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
                 }
                 var sessionId = Guid.NewGuid().ToString("N");
                 var fingerprint = DeviceIdentity.ComputeSessionFingerprint(host.PublicKey, sender.PublicKey, sessionId);
-                var session = new RelaySession(sessionId, host.DeviceId, host.PublicKey, sender.DeviceId, sender.PublicKey, DateTimeOffset.UtcNow.AddHours(4));
+                var session = new RelaySession(sessionId, host.DeviceId, host.PublicKey, sender.DeviceId, sender.PublicKey, DateTimeOffset.UtcNow.AddHours(4))
+                {
+                    ResumeToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()
+                };
                 _sessions[sessionId] = session;
 
                 // Forward pairing request to host for explicit user confirmation; server never auto-authorizes.
@@ -224,7 +228,8 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
                     SessionId = sessionId,
                     TargetDeviceId = sender.DeviceId,
                     PeerPublicKey = sender.PublicKey,
-                    SessionFingerprint = fingerprint
+                    SessionFingerprint = fingerprint,
+                    ResumeToken = session.ResumeToken
                 }, ct);
                 await SendAsync(sender, new SignalingMessage
                 {
@@ -254,9 +259,37 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
                         Type = "pair_result",
                         SessionId = session.SessionId,
                         Accepted = msg.Accepted,
+                        ResumeToken = msg.Accepted ? session.ResumeToken : null,
                         Reason = msg.Reason
                     }, ct);
                 }
+                break;
+            }
+
+            case "session_resume":
+            {
+                if (string.IsNullOrWhiteSpace(msg.SessionId) || string.IsNullOrWhiteSpace(msg.ResumeToken) ||
+                    !_sessions.TryGetValue(msg.SessionId, out var session) ||
+                    !session.Authorized || session.Revoked || session.ExpiresAt < DateTimeOffset.UtcNow ||
+                    string.IsNullOrEmpty(session.ResumeToken))
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Cannot resume session." }, ct);
+                    break;
+                }
+                if (sender.DeviceId != session.HostDeviceId && sender.DeviceId != session.ControllerDeviceId)
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Unauthorized session resume." }, ct);
+                    break;
+                }
+                if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(session.ResumeToken), Encoding.UTF8.GetBytes(msg.ResumeToken)))
+                {
+                    await SendAsync(sender, new SignalingMessage { Type = "error", Reason = "Invalid resume token." }, ct);
+                    break;
+                }
+                await SendAsync(sender, new SignalingMessage { Type = "session_resumed", SessionId = session.SessionId }, ct);
+                var peerId = sender.DeviceId == session.HostDeviceId ? session.ControllerDeviceId : session.HostDeviceId;
+                if (_devices.TryGetValue(peerId, out var peer))
+                    await SendAsync(peer, new SignalingMessage { Type = "session_resumed", SessionId = session.SessionId }, ct);
                 break;
             }
 
@@ -273,6 +306,9 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             case "select_monitor":
             case "mode_sync":
             case "clipboard_sync":
+            case "file_offer":
+            case "file_chunk":
+            case "file_complete":
             {
                 if (string.IsNullOrWhiteSpace(msg.SessionId) || !_sessions.TryGetValue(msg.SessionId, out var session))
                 {

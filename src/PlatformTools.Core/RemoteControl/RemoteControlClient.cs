@@ -36,6 +36,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
     private RemoteSessionPermissions _pendingPermissions = new();
     private string? _peerIdentityPublicKey;
     private string? _lastSignalingUrl;
+    private string? _resumeToken;
+    private readonly ConcurrentDictionary<string, IncomingFileTransfer> _incomingFiles = new(StringComparer.Ordinal);
     private int _inFlightFrames;
     private uint _nextSeq;
     private DateTimeOffset _lastFrameSentAt = DateTimeOffset.MinValue;
@@ -50,6 +52,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
     public ConnectionPathMode ActivePathMode { get; private set; } = ConnectionPathMode.Relayed;
     public string ActivePathDetail { get; private set; } = "中继";
     public string[]? StunServers { get; set; }
+    public string? FileReceiveDirectory { get; set; }
+    public string? ResumeToken => _resumeToken;
     public bool IsE2eeReady => _cipher?.IsReady == true;
 
     public event EventHandler<string>? PairingCodeCreated;
@@ -67,6 +71,23 @@ public sealed class RemoteControlClient : IAsyncDisposable
     public event EventHandler<string>? ClipboardReceived;
     public event EventHandler<(ConnectionPathMode Path, int RttMs)>? TelemetryUpdated;
     public event EventHandler? E2eeReady;
+    public event EventHandler<string>? SessionResumed;
+    public event EventHandler<(string FileName, string SavedPath)>? FileReceived;
+
+    private sealed class IncomingFileTransfer(string fileName, string tempPath, FileStream stream, long expectedSize, int totalChunks) : IDisposable
+    {
+        public string FileName { get; } = fileName;
+        public string TempPath { get; } = tempPath;
+        public FileStream Stream { get; } = stream;
+        public long ExpectedSize { get; } = expectedSize;
+        public int TotalChunks { get; } = totalChunks;
+        public int ReceivedChunks;
+        public void Dispose()
+        {
+            Stream.Dispose();
+            try { if (File.Exists(TempPath)) File.Delete(TempPath); } catch { }
+        }
+    }
 
     public RemoteControlClient() : this(null) { }
 
@@ -194,6 +215,76 @@ public sealed class RemoteControlClient : IAsyncDisposable
         }, ct);
     }
 
+    public async Task ResumeSessionAsync(CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false } active || string.IsNullOrEmpty(_resumeToken))
+            return;
+        await SendAsync(new SignalingMessage
+        {
+            Type = "session_resume",
+            SessionId = active.SessionId,
+            ResumeToken = _resumeToken
+        }, ct);
+    }
+
+    public async Task SendFileAsync(string filePath, CancellationToken ct = default)
+    {
+        if (Session is not { IsAuthenticated: true, IsRevoked: false } session) return;
+        var info = new FileInfo(filePath);
+        if (!info.Exists) throw new FileNotFoundException("File not found.", filePath);
+        const long maxFileBytes = 50L * 1024 * 1024;
+        if (info.Length > maxFileBytes) throw new InvalidOperationException("单文件传输上限为 50 MiB / File exceeds 50 MiB limit.");
+
+        const int chunkBytes = 32 * 1024;
+        var transferId = Guid.NewGuid().ToString("N")[..12];
+        var totalChunks = (int)Math.Max(1, (info.Length + chunkBytes - 1) / chunkBytes);
+        var safeName = Path.GetFileName(info.Name);
+
+        await SendAsync(new SignalingMessage
+        {
+            Type = "file_offer",
+            SessionId = session.SessionId,
+            FileTransferId = transferId,
+            FileName = safeName,
+            FileSize = info.Length,
+            TotalChunks = totalChunks
+        }, ct);
+
+        await using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var buffer = new byte[chunkBytes];
+        for (var i = 0; i < totalChunks; i++)
+        {
+            var read = await fs.ReadAsync(buffer.AsMemory(0, chunkBytes), ct);
+            var slice = buffer.AsSpan(0, read);
+            string encoded;
+            if (_cipher is { IsReady: true } cipher)
+            {
+                var aad = Encoding.UTF8.GetBytes($"file:{session.SessionId}:{transferId}:{i}");
+                encoded = "e2ee:" + Convert.ToBase64String(cipher.Encrypt(slice, aad));
+            }
+            else
+            {
+                encoded = Convert.ToBase64String(slice);
+            }
+            await SendAsync(new SignalingMessage
+            {
+                Type = "file_chunk",
+                SessionId = session.SessionId,
+                FileTransferId = transferId,
+                ChunkIndex = i,
+                TotalChunks = totalChunks,
+                FileChunkBase64 = encoded
+            }, ct);
+        }
+
+        await SendAsync(new SignalingMessage
+        {
+            Type = "file_complete",
+            SessionId = session.SessionId,
+            FileTransferId = transferId
+        }, ct);
+    }
+
     public async Task SendEncodedFrameAsync(int width, int height, string encoding, byte[] payload, CancellationToken ct = default)
     {
         if (Session is not { IsAuthenticated: true, IsRevoked: false } session) return;
@@ -287,6 +378,9 @@ public sealed class RemoteControlClient : IAsyncDisposable
         Session = null;
         Role = RemoteSessionRole.None;
         _peerIdentityPublicKey = null;
+        _resumeToken = null;
+        foreach (var kv in _incomingFiles)
+            if (_incomingFiles.TryRemove(kv.Key, out var transfer)) transfer.Dispose();
         ResetTelemetry();
 
         _heartbeatCts?.Cancel();
@@ -502,6 +596,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
             try
             {
                 await ConnectSignalingAsync(url);
+                if (Session is { IsAuthenticated: true, IsRevoked: false } && !string.IsNullOrEmpty(_resumeToken))
+                    await ResumeSessionAsync();
                 StatusMessage?.Invoke(this, "信令已自动重连。");
                 return;
             }
@@ -563,6 +659,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 if (msg.SessionId is not null && msg.TargetDeviceId is not null && msg.SessionFingerprint is not null)
                 {
                     _peerIdentityPublicKey = msg.PeerPublicKey;
+                    _resumeToken = msg.ResumeToken;
                     IncomingPairingRequested?.Invoke(this, new IncomingPairingRequest(msg.SessionId, msg.TargetDeviceId, msg.SessionFingerprint));
                 }
                 break;
@@ -570,6 +667,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 if (msg.Accepted && Session is not null)
                 {
                     ResetTelemetry();
+                    _resumeToken = msg.ResumeToken;
                     Session.Authorize(ConnectionPathMode.Relayed);
                     ActivePathMode = ConnectionPathMode.Relayed;
                     Role = RemoteSessionRole.Controlling;
@@ -588,6 +686,26 @@ public sealed class RemoteControlClient : IAsyncDisposable
                     StateChanged?.Invoke(this, EventArgs.Empty);
                     SessionEnded?.Invoke(this, msg.Reason ?? "对端拒绝了连接请求。");
                 }
+                break;
+            case "session_resume_token":
+                if (Session is not null && msg.SessionId == Session.SessionId && !string.IsNullOrEmpty(msg.ResumeToken))
+                    _resumeToken = msg.ResumeToken;
+                break;
+            case "session_resumed":
+                if (Session is not null && msg.SessionId == Session.SessionId)
+                {
+                    StatusMessage?.Invoke(this, "会话已无感恢复。");
+                    SessionResumed?.Invoke(this, Session.SessionId);
+                }
+                break;
+            case "file_offer":
+                HandleFileOffer(msg);
+                break;
+            case "file_chunk":
+                HandleFileChunk(msg);
+                break;
+            case "file_complete":
+                HandleFileComplete(msg);
                 break;
             case "e2ee_key":
                 if (Session is null || string.IsNullOrWhiteSpace(msg.EphemeralPublicKey) || string.IsNullOrWhiteSpace(msg.EphemeralSignature)) break;
@@ -690,6 +808,83 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 StatusMessage?.Invoke(this, msg.Reason ?? "信令错误");
                 break;
         }
+    }
+
+    private void HandleFileOffer(SignalingMessage msg)
+    {
+        if (Session is null || string.IsNullOrWhiteSpace(msg.FileTransferId) || string.IsNullOrWhiteSpace(msg.FileName)) return;
+        const long maxFileBytes = 50L * 1024 * 1024;
+        if (msg.FileSize < 0 || msg.FileSize > maxFileBytes || msg.TotalChunks <= 0) return;
+        var safeName = Path.GetFileName(msg.FileName);
+        if (string.IsNullOrWhiteSpace(safeName)) return;
+        try
+        {
+            var dir = !string.IsNullOrWhiteSpace(FileReceiveDirectory)
+                ? FileReceiveDirectory
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "PlatformTools-Received");
+            Directory.CreateDirectory(dir);
+            var tempPath = Path.Combine(dir, $".{msg.FileTransferId}.part");
+            var fs = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+            _incomingFiles[msg.FileTransferId] = new IncomingFileTransfer(safeName, tempPath, fs, msg.FileSize, msg.TotalChunks);
+        }
+        catch { }
+    }
+
+    private void HandleFileChunk(SignalingMessage msg)
+    {
+        if (Session is null || string.IsNullOrWhiteSpace(msg.FileTransferId) || string.IsNullOrEmpty(msg.FileChunkBase64)) return;
+        if (!_incomingFiles.TryGetValue(msg.FileTransferId, out var transfer)) return;
+        try
+        {
+            byte[] data;
+            if (msg.FileChunkBase64.StartsWith("e2ee:", StringComparison.Ordinal))
+            {
+                if (_cipher is not { IsReady: true } cipher) return;
+                var aad = Encoding.UTF8.GetBytes($"file:{Session.SessionId}:{msg.FileTransferId}:{msg.ChunkIndex}");
+                data = cipher.Decrypt(Convert.FromBase64String(msg.FileChunkBase64[5..]), aad);
+            }
+            else
+            {
+                data = Convert.FromBase64String(msg.FileChunkBase64);
+            }
+            lock (transfer)
+            {
+                transfer.Stream.Write(data, 0, data.Length);
+                transfer.ReceivedChunks++;
+            }
+        }
+        catch
+        {
+            if (_incomingFiles.TryRemove(msg.FileTransferId, out var failed)) failed.Dispose();
+        }
+    }
+
+    private void HandleFileComplete(SignalingMessage msg)
+    {
+        if (string.IsNullOrWhiteSpace(msg.FileTransferId) || !_incomingFiles.TryRemove(msg.FileTransferId, out var transfer)) return;
+        try
+        {
+            string tempPath;
+            string safeName;
+            lock (transfer)
+            {
+                transfer.Stream.Flush();
+                transfer.Stream.Dispose();
+                tempPath = transfer.TempPath;
+                safeName = transfer.FileName;
+            }
+            var dir = Path.GetDirectoryName(tempPath)!;
+            var target = Path.Combine(dir, safeName);
+            if (File.Exists(target))
+            {
+                var stem = Path.GetFileNameWithoutExtension(safeName);
+                var ext = Path.GetExtension(safeName);
+                target = Path.Combine(dir, $"{stem}-{DateTime.Now:HHmmss}{ext}");
+            }
+            File.Move(tempPath, target);
+            FileReceived?.Invoke(this, (safeName, target));
+        }
+        catch { transfer.Dispose(); }
     }
 
     private static byte[] BuildFrameAad(string sessionId, uint seq)

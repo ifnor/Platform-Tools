@@ -400,4 +400,87 @@ public sealed class RemoteControlPlatformTests
         var reassembled = await receivedFrame.Task.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.Equal(bigPayload, reassembled);
     }
+
+    [Fact]
+    public async Task RemoteControlClient_SessionResume_And_E2eeFileTransfer_WorkEndToEnd()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        var dirA = Path.Combine(root, "a");
+        var dirB = Path.Combine(root, "b");
+        var recvDir = Path.Combine(root, "recv");
+        Directory.CreateDirectory(root);
+        var srcFile = Path.Combine(root, "sample-transfer.bin");
+        var fileBytes = new byte[70 * 1024]; // Multi-chunk (> 2 x 32 KiB)
+        System.Security.Cryptography.RandomNumberGenerator.Fill(fileBytes);
+        await File.WriteAllBytesAsync(srcFile, fileBytes);
+
+        try
+        {
+            await using var server = new RemoteSignalingServer();
+            await server.StartAsync(System.Net.IPAddress.Loopback, 0);
+            var wsUrl = server.WebSocketUri.ToString();
+
+            await using var host = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(dirA)) { FileReceiveDirectory = recvDir };
+            await using var ctrl = new RemoteControlClient(new PlatformTools.App.Services.SecretStore(dirB)) { FileReceiveDirectory = recvDir };
+
+            var codeTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var incomingTcs = new TaskCompletionSource<IncomingPairingRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var hostE2eeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var ctrlE2eeTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resumedTcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var fileReceivedTcs = new TaskCompletionSource<(string FileName, string SavedPath)>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            host.PairingCodeCreated += (_, c) => codeTcs.TrySetResult(c);
+            host.IncomingPairingRequested += (_, req) => incomingTcs.TrySetResult(req);
+            host.E2eeReady += (_, _) => hostE2eeTcs.TrySetResult(true);
+            host.FileReceived += (_, info) => fileReceivedTcs.TrySetResult(info);
+            ctrl.E2eeReady += (_, _) => ctrlE2eeTcs.TrySetResult(true);
+            ctrl.SessionResumed += (_, sid) => resumedTcs.TrySetResult(sid);
+
+            await host.CreatePairingCodeAsync(wsUrl);
+            var code = await codeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await ctrl.RequestPairingAsync(wsUrl, code, new RemoteSessionPermissions(AllowControl: true));
+            var req = await incomingTcs.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await host.AcceptPairingAsync(req.SessionId, req.SessionFingerprint, new RemoteSessionPermissions(AllowControl: true));
+
+            Assert.True(await hostE2eeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+            Assert.True(await ctrlE2eeTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            // Verify session_resume succeeds with the issued token
+            Assert.False(string.IsNullOrEmpty(ctrl.ResumeToken));
+            await ctrl.ResumeSessionAsync();
+            Assert.Equal(req.SessionId, await resumedTcs.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+
+            // Verify multi-chunk E2EE file transfer
+            await ctrl.SendFileAsync(srcFile);
+            var (name, savedPath) = await fileReceivedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal("sample-transfer.bin", name);
+            Assert.Equal(fileBytes, await File.ReadAllBytesAsync(savedPath));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void DirtyRegionDetector_And_CrossPlatformKeyMappers_Work()
+    {
+        var detector = new DirtyRegionDetector();
+        var frame = new byte[64 * 64 * 4];
+        Assert.Equal(64, detector.CountDirtyTiles(frame, 64, 64));
+        Assert.Equal(0, detector.CountDirtyTiles(frame, 64, 64));
+        frame[0] = 0xFF; // Modify single tile (0,0)
+        Assert.Equal(1, detector.CountDirtyTiles(frame, 64, 64));
+
+        Assert.True(LinuxInputInjector.MapWin32VkToX11KeySym(0x41, out var xSymA));
+        Assert.Equal(0x61UL, xSymA);
+        Assert.True(LinuxInputInjector.MapWin32VkToX11KeySym(0x0D, out var xSymEnter));
+        Assert.Equal(0xFF0DUL, xSymEnter);
+
+        Assert.True(MacOsInputInjector.MapWin32VkToMacKeyCode(0x41, out var macA));
+        Assert.Equal((ushort)0, macA);
+        Assert.True(MacOsInputInjector.MapWin32VkToMacKeyCode(0x0D, out var macEnter));
+        Assert.Equal((ushort)36, macEnter);
+    }
 }

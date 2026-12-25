@@ -103,3 +103,68 @@ public sealed class FrameChangeDetector
         return hash;
     }
 }
+
+/// <summary>
+/// 8x8 grid dirty-region detector for tile-based frame diffing and adaptive bandwidth optimization.
+/// </summary>
+public sealed class DirtyRegionDetector
+{
+    public const int GridCols = 8;
+    public const int GridRows = 8;
+    private readonly ulong[] _tileHashes = new ulong[GridCols * GridRows];
+    private int _lastWidth;
+    private int _lastHeight;
+
+    public int CountDirtyTiles(ReadOnlySpan<byte> bgraPixels, int width, int height)
+    {
+        if (width <= 0 || height <= 0 || bgraPixels.Length < width * height * 4) return 0;
+        var fullReset = width != _lastWidth || height != _lastHeight;
+        _lastWidth = width;
+        _lastHeight = height;
+
+        var dirty = 0;
+        var tileW = Math.Max(1, width / GridCols);
+        var tileH = Math.Max(1, height / GridRows);
+        var stride = width * 4;
+
+        for (var r = 0; r < GridRows; r++)
+        {
+            var y0 = r * tileH;
+            var y1 = r == GridRows - 1 ? height : Math.Min(height, y0 + tileH);
+            for (var c = 0; c < GridCols; c++)
+            {
+                var x0 = c * tileW;
+                var x1 = c == GridCols - 1 ? width : Math.Min(width, x0 + tileW);
+                ulong h = 14695981039346656037UL;
+                for (var y = y0; y < y1; y += 4)
+                {
+                    var row = y * stride;
+                    for (var x = x0; x < x1; x += 4)
+                    {
+                        var idx = row + x * 4;
+                        if (idx + 2 < bgraPixels.Length)
+                        {
+                            h ^= bgraPixels[idx]; h *= 1099511628211UL;
+                            h ^= bgraPixels[idx + 1]; h *= 1099511628211UL;
+                            h ^= bgraPixels[idx + 2]; h *= 1099511628211UL;
+                        }
+                    }
+                }
+                var slot = r * GridCols + c;
+                if (fullReset || _tileHashes[slot] != h)
+                {
+                    _tileHashes[slot] = h;
+                    dirty++;
+                }
+            }
+        }
+        return dirty;
+    }
+
+    public void Reset()
+    {
+        Array.Clear(_tileHashes);
+        _lastWidth = 0;
+        _lastHeight = 0;
+    }
+}

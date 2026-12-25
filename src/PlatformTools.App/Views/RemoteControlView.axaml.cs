@@ -134,6 +134,8 @@ public partial class RemoteControlView : UserControl
                 SessionStatusText.Text = "已收到对端同步的剪贴板文本。";
             }
         });
+        _client.FileReceived += (_, info) => Dispatcher.UIThread.Post(() =>
+            SessionStatusText.Text = $"已收到加密文件：{info.FileName} → {info.SavedPath}");
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             StopHostCaptureLoop();
@@ -376,6 +378,16 @@ public partial class RemoteControlView : UserControl
             viewer.UpdateTelemetry(_client.ActivePathMode, _client.RttMs, _client.IsE2eeReady);
             viewer.ModeChanged += (_, mode) => _client.SetMode(mode);
             viewer.MonitorSelected += async (_, index) => await _client.SendSelectMonitorAsync(index);
+            viewer.FileSendRequested += async (_, path) =>
+            {
+                try
+                {
+                    SessionStatusText.Text = $"正在加密发送文件：{System.IO.Path.GetFileName(path)}…";
+                    await _client.SendFileAsync(path);
+                    SessionStatusText.Text = $"文件已加密发送：{System.IO.Path.GetFileName(path)}";
+                }
+                catch (Exception ex) { SessionStatusText.Text = ex.Message; }
+            };
             viewer.InputGenerated += async (_, ev) => await _client.SendInputAsync(ev);
             viewer.StopRequested += async (_, _) =>
             {

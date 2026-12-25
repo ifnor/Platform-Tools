@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Platform.Storage;
 using PlatformTools.Core.RemoteControl;
 
 namespace PlatformTools.App.Views;
@@ -16,6 +17,7 @@ public partial class RemoteViewerWindow : Window
     public event EventHandler<RemoteControlMode>? ModeChanged;
     public event EventHandler<RemoteInputEvent>? InputGenerated;
     public event EventHandler<int>? MonitorSelected;
+    public event EventHandler<string>? FileSendRequested;
     public event EventHandler? StopRequested;
 
     private bool _allowControl;
@@ -28,6 +30,8 @@ public partial class RemoteViewerWindow : Window
     public RemoteViewerWindow()
     {
         InitializeComponent();
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DropEvent, OnWindowDrop);
         KeyDown += OnWindowKeyDown;
         KeyUp += OnWindowKeyUp;
         TextInput += OnWindowTextInput;
@@ -148,6 +152,30 @@ public partial class RemoteViewerWindow : Window
     private void ShortcutWinD_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x5B, 0x44);
     private void ShortcutAltTab_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x12, 0x09);
     private void ShortcutTaskMgr_Click(object? sender, RoutedEventArgs e) => EmitKeyCombo(0x11, 0x10, 0x1B);
+
+    private async void SendFile_Click(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "选择要加密发送给对端的文件（上限 50 MiB）",
+            AllowMultiple = false
+        });
+        if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
+            FileSendRequested?.Invoke(this, path);
+    }
+
+    private void OnWindowDrop(object? sender, DragEventArgs e)
+    {
+        if (e.DataTransfer.TryGetFiles() is not { } files) return;
+        foreach (var item in files)
+        {
+            if (item.TryGetLocalPath() is { } path && File.Exists(path))
+            {
+                FileSendRequested?.Invoke(this, path);
+                break;
+            }
+        }
+    }
 
     private void EmitKeyCombo(params int[] virtualKeys)
     {

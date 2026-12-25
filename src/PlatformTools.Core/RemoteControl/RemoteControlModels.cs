@@ -146,4 +146,11 @@ public sealed record SignalingMessage
     public int MonitorCount { get; init; }
     public bool AllowControl { get; init; }
     public string? ClipboardText { get; init; }
+    public string? ResumeToken { get; init; }
+    public string? FileTransferId { get; init; }
+    public string? FileName { get; init; }
+    public long FileSize { get; init; }
+    public int ChunkIndex { get; init; }
+    public int TotalChunks { get; init; }
+    public string? FileChunkBase64 { get; init; }
 }

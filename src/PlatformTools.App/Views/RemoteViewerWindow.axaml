@@ -91,6 +91,7 @@
           <Button Classes="hud-pill" Padding="9,5" Content="任务管理器" Click="ShortcutTaskMgr_Click"/>
         </StackPanel>
 
+        <Button Classes="hud-pill" Content="传文件" Click="SendFile_Click"/>
         <Button x:Name="FullscreenButton" Classes="hud-pill" Content="全屏 (F11)" Click="Fullscreen_Click"/>
         <Button Classes="hud-pill" Content="收起" Click="CollapseHud_Click"/>
         <Button Classes="hud-danger" Content="断开并停止" Click="Stop_Click"/>
