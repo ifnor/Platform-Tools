@@ -16,6 +16,7 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
+SetupIconFile=..\assets\platform-tools.ico
 UninstallDisplayIcon={app}\PlatformTools.exe
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

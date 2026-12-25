@@ -28,7 +28,7 @@ tar --exclude='./config' --exclude='./.cloudflared' --exclude='*.pdb' -C "$publi
 if [[ "$rid" == linux-* ]]; then
   arch="$( [[ "$rid" == "linux-arm64" ]] && echo arm64 || echo amd64 )"
   deb="$root/artifacts/deb-$rid"
-  rm -rf "$deb"; mkdir -p "$deb/DEBIAN" "$deb/opt/platform-tools" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/scalable/apps" "$deb/usr/share/mime/packages"
+  rm -rf "$deb"; mkdir -p "$deb/DEBIAN" "$deb/opt/platform-tools" "$deb/usr/bin" "$deb/usr/share/applications" "$deb/usr/share/icons/hicolor/scalable/apps" "$deb/usr/share/icons/hicolor/256x256/apps" "$deb/usr/share/mime/packages"
   tar --exclude='./config' --exclude='./.cloudflared' -C "$publish" -cf - . | tar -C "$deb/opt/platform-tools" -xf -
   cat > "$deb/DEBIAN/control" <<EOF
 Package: platform-tools
@@ -48,6 +48,7 @@ exec /opt/platform-tools/PlatformTools "$@"
 EOF
   chmod +x "$deb/usr/bin/platform-tools"
   cp "$root/assets/platform-tools.svg" "$deb/usr/share/icons/hicolor/scalable/apps/platform-tools.svg"
+  cp "$root/assets/platform-tools.png" "$deb/usr/share/icons/hicolor/256x256/apps/platform-tools.png"
   cat > "$deb/usr/share/applications/platform-tools.desktop" <<EOF
 [Desktop Entry]
 Name=Platform Tools
@@ -66,6 +67,8 @@ EOF
   rm -rf "$appdir"; mkdir -p "$appdir/usr/bin"
   tar --exclude='./config' --exclude='./.cloudflared' -C "$publish" -cf - . | tar -C "$appdir/usr/bin" -xf -
   cp "$root/assets/platform-tools.svg" "$appdir/platform-tools.svg"
+  cp "$root/assets/platform-tools.png" "$appdir/platform-tools.png"
+  cp "$root/assets/platform-tools.png" "$appdir/.DirIcon"
   cp "$deb/usr/share/applications/platform-tools.desktop" "$appdir/platform-tools.desktop"
   sed -i 's|Exec=platform-tools|Exec=PlatformTools|' "$appdir/platform-tools.desktop"
   cat > "$appdir/AppRun" <<'EOF'
@@ -90,9 +93,18 @@ export PLATFORMTOOLS_DATA_HOME="$HOME/Library/Application Support/Platform Tools
 exec "$(dirname "$0")/PlatformTools" "$@"
 EOF
   chmod +x "$bundle/Contents/MacOS/PlatformToolsLauncher"
+  iconset="$root/artifacts/AppIcon-$rid.iconset"
+  rm -rf "$iconset"; mkdir -p "$iconset"
+  for sz in 16 32 128 256 512; do
+    sips -z "$sz" "$sz" "$root/assets/platform-tools.png" --out "$iconset/icon_${sz}x${sz}.png" >/dev/null
+    sz2=$((sz * 2))
+    sips -z "$sz2" "$sz2" "$root/assets/platform-tools.png" --out "$iconset/icon_${sz}x${sz}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/AppIcon.icns"
+  rm -rf "$iconset"
   bundleVersion="${version%%-*}"
   cat > "$bundle/Contents/Info.plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Platform Tools</string><key>CFBundleDisplayName</key><string>Platform Tools</string><key>CFBundleIdentifier</key><string>tools.platform.desktop</string><key>CFBundleVersion</key><string>$bundleVersion</string><key>CFBundleShortVersionString</key><string>$bundleVersion</string><key>CFBundleExecutable</key><string>PlatformToolsLauncher</string><key>NSHighResolutionCapable</key><true/><key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Platform Tools Share File</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleTypeExtensions</key><array><string>ptlink</string></array></dict></array></dict></plist>
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleName</key><string>Platform Tools</string><key>CFBundleDisplayName</key><string>Platform Tools</string><key>CFBundleIdentifier</key><string>tools.platform.desktop</string><key>CFBundleVersion</key><string>$bundleVersion</string><key>CFBundleShortVersionString</key><string>$bundleVersion</string><key>CFBundleExecutable</key><string>PlatformToolsLauncher</string><key>CFBundleIconFile</key><string>AppIcon</string><key>NSHighResolutionCapable</key><true/><key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Platform Tools Share File</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleTypeExtensions</key><array><string>ptlink</string></array></dict></array></dict></plist>
 EOF
   codesign --force --deep --sign - "$bundle"
   ditto -c -k --sequesterRsrc --keepParent "$bundle" "$root/artifacts/PlatformTools-$version-$rid-app.zip"
