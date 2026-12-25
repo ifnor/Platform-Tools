@@ -14,6 +14,7 @@ namespace PlatformTools.Android;
 
 [Activity(
     Label = "Platform Tools",
+    Icon = "@mipmap/ic_launcher",
     Theme = "@style/Theme.AppCompat.DayNight.NoActionBar",
     MainLauncher = true,
     LaunchMode = LaunchMode.SingleTop,
