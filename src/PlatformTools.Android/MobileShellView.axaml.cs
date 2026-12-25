@@ -371,8 +371,16 @@ public partial class MobileShellView : UserControl
                 : new Dictionary<string, string> { [options.User] = FtpPassBox.Text ?? "" };
             await _ftpServer.StartAsync(options, passwords);
 
-            var ip = LanDirectTransport.GetLocalIpv4Candidates(2121).FirstOrDefault(c => !c.StartsWith("127.0.0.1")) ?? "127.0.0.1:2121";
-            FtpStateText.Text = $"FTP 运行中 · ftp://{ip} ({(options.IsAnonymous ? "匿名" : options.User)} · {(options.Writable ? "读写" : "只读")})";
+            var allIps = LanDirectTransport.GetLocalIpv4Candidates(2121)
+                .Where(c => !c.StartsWith("127.0.0.1", StringComparison.Ordinal))
+                .OrderBy(c => c.StartsWith("192.168.", StringComparison.Ordinal) ? 0
+                            : c.StartsWith("10.", StringComparison.Ordinal) ? 1
+                            : c.StartsWith("172.", StringComparison.Ordinal) ? 2 : 3)
+                .ToArray();
+            var urls = allIps.Length > 0
+                ? string.Join("\n", allIps.Select(ip => $"ftp://{ip}"))
+                : "ftp://127.0.0.1:2121";
+            FtpStateText.Text = $"FTP 运行中（{(options.IsAnonymous ? "匿名" : options.User)} · {(options.Writable ? "读写" : "只读")}）\n{urls}";
             StartFtpButton.IsEnabled = false;
             StopFtpButton.IsEnabled = true;
         }

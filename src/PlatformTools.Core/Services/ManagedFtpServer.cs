@@ -273,12 +273,13 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
 
                     default:
                         if (authed is null) { await writer.WriteLineAsync("530 Please login with USER and PASS."); break; }
+                        var localControlIp = (client.Client.LocalEndPoint as IPEndPoint)?.Address;
                         await HandleAuthedCommandAsync(cmd, arg, authed.Account, writer, ct,
                             () => currentDir, dir => currentDir = dir,
                             () => restartOffset, off => restartOffset = off,
                             () => renameFrom, rf => renameFrom = rf,
                             () => passiveListener, pl => { passiveListener?.Stop(); passiveListener = pl; },
-                            nextPassivePort, protectData);
+                            nextPassivePort, protectData, localControlIp);
                         break;
                 }
             }
@@ -300,7 +301,7 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
         Func<long> getRestart, Action<long> setRestart,
         Func<string?> getRenameFrom, Action<string?> setRenameFrom,
         Func<TcpListener?> getPassive, Action<TcpListener?> setPassive,
-        Func<int> nextPassivePort, bool protectData)
+        Func<int> nextPassivePort, bool protectData, IPAddress? localControlIp)
     {
         switch (cmd)
         {
@@ -357,13 +358,12 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
                 }
                 else
                 {
-                    var ipBytes = IPAddress.Loopback.GetAddressBytes();
-                    if (pasvBind.Equals(IPAddress.Any))
-                    {
-                        var lan = PlatformTools.Core.RemoteControl.LanDirectTransport.GetLocalIpv4Candidates(port).FirstOrDefault(c => !c.StartsWith("127.0.0.1"));
-                        if (lan is not null && IPEndPoint.TryParse(lan, out var lanEp))
-                            ipBytes = lanEp.Address.GetAddressBytes();
-                    }
+                    var pasvIp = localControlIp is not null
+                        ? (localControlIp.IsIPv4MappedToIPv6 ? localControlIp.MapToIPv4() : localControlIp)
+                        : IPAddress.Loopback;
+                    if (pasvIp.AddressFamily != AddressFamily.InterNetwork)
+                        pasvIp = IPAddress.Loopback;
+                    var ipBytes = pasvIp.GetAddressBytes();
                     await writer.WriteLineAsync($"227 Entering Passive Mode ({ipBytes[0]},{ipBytes[1]},{ipBytes[2]},{ipBytes[3]},{port >> 8},{port & 0xFF}).");
                 }
                 break;
