@@ -66,4 +66,57 @@ public sealed class RemoteControlPlatformTests
         await Assert.ThrowsAsync<ArgumentException>(() =>
             host.StartAsync(new SignalingHostOptions(SignalingExposureMode.CloudflareNamed, 0, "", "")));
     }
+
+    [Fact]
+    public void DeviceIdentity_PersistsAcrossRestarts_ViaSecretStore()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new PlatformTools.App.Services.SecretStore(dir);
+            using var first = DeviceIdentity.LoadOrCreate(store);
+            using var second = DeviceIdentity.LoadOrCreate(store);
+            Assert.Equal(first.DeviceId, second.DeviceId);
+            Assert.Equal(first.PublicKeySpkiBase64, second.PublicKeySpkiBase64);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void RemoteFrameEncoder_EncodesJpeg_AndMapsBitrateToQuality()
+    {
+        Assert.Equal(35, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(500));
+        Assert.Equal(85, PlatformTools.App.Services.RemoteFrameEncoder.QualityForBitrate(16000));
+        var frame = new RemoteScreenFrame(4, 4, new byte[4 * 4 * 4], DateTimeOffset.UtcNow);
+        var (encoding, payload) = PlatformTools.App.Services.RemoteFrameEncoder.Encode(frame, 4000);
+        Assert.Equal("jpeg", encoding);
+        Assert.True(payload.Length > 10);
+        Assert.Equal(0xFF, payload[0]);
+        Assert.Equal(0xD8, payload[1]);
+    }
+
+    [Fact]
+    public void RemoteViewerWindow_MapsCommonKeysToWin32VirtualKeys()
+    {
+        Assert.True(PlatformTools.App.Views.RemoteViewerWindow.TryMapKeyToVirtualKey(Avalonia.Input.Key.A, out var vkA));
+        Assert.Equal(0x41, vkA);
+        Assert.True(PlatformTools.App.Views.RemoteViewerWindow.TryMapKeyToVirtualKey(Avalonia.Input.Key.Enter, out var vkEnter));
+        Assert.Equal(0x0D, vkEnter);
+        Assert.True(PlatformTools.App.Views.RemoteViewerWindow.TryMapKeyToVirtualKey(Avalonia.Input.Key.LeftCtrl, out var vkCtrl));
+        Assert.Equal(0x11, vkCtrl);
+    }
+
+    [Fact]
+    public async Task SingleInstanceIpc_ForwardsPtlinkPathToRunningInstance()
+    {
+        var scope = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
+        var received = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var server = new PlatformTools.App.Services.SingleInstanceIpc(scope);
+        server.StartListening(msg => received.TrySetResult(msg));
+        await Task.Delay(50);
+
+        using var client = new PlatformTools.App.Services.SingleInstanceIpc(scope);
+        Assert.True(client.TryForwardToExisting(@"C:\demo\test.ptlink"));
+        Assert.Equal(@"C:\demo\test.ptlink", await received.Task.WaitAsync(TimeSpan.FromSeconds(3)));
+    }
 }
