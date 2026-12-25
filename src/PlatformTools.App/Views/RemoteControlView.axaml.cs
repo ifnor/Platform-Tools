@@ -1,7 +1,4 @@
 using System;
-using System.IO;
-using System.Net.WebSockets;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -19,24 +16,16 @@ namespace PlatformTools.App.Views;
 
 public partial class RemoteControlView : UserControl
 {
-    private readonly DeviceIdentity _identity = new();
+    private readonly RemoteControlClient _client = new();
     private readonly RemoteSignalingHost _signalingHost = new();
     private readonly WindowsDesktopCapture _capture = new();
     private readonly WindowsDesktopInputBridge _inputBridge = new();
-    private readonly SemaphoreSlim _sendGate = new(1, 1);
 
-    private enum SessionRole { None, WaitingHost, Hosting, Controlling }
-
-    private RemoteControlSession? _session;
-    private SessionRole _role = SessionRole.None;
     private RemoteViewerWindow? _viewerWindow;
-    private ClientWebSocket? _socket;
-    private CancellationTokenSource? _receiveCts;
     private CancellationTokenSource? _captureCts;
-    private string? _pendingIncomingSessionId;
-    private string? _pendingIncomingFingerprint;
+    private IncomingPairingRequest? _pendingIncoming;
 
-    public bool HasActive => _signalingHost.IsRunning || _session is not null;
+    public bool HasActive => _signalingHost.IsRunning || _client.HasActiveSession;
 
     public RemoteControlView()
     {
@@ -45,39 +34,106 @@ public partial class RemoteControlView : UserControl
         ExposureModeBox.SelectionChanged += (_, _) => NamedTunnelPanel.IsVisible = ExposureModeBox.SelectedIndex == 2;
         BitrateSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) BitrateValueText.Text = $"{(int)BitrateSlider.Value} kbps"; };
         FpsSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) FpsValueText.Text = $"{(int)FpsSlider.Value} FPS"; };
-        ModeBox.SelectionChanged += (_, _) =>
-        {
-            var mode = ModeBox.SelectedIndex == 1 ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly;
-            _session?.SetMode(mode);
-        };
-        _signalingHost.Changed += (_, _) => Dispatcher.UIThread.Post(UpdateHostUi);
-        UpdateSessionUi();
-    }
+        ModeBox.SelectionChanged += (_, _) => _client.SetMode(CurrentMode());
 
-    private void UpdateSessionUi()
-    {
-        var idle = _role == SessionRole.None;
-        GeneratePairingButton.IsEnabled = idle;
-        ConnectPeerButton.IsEnabled = idle;
-        ConnectPairingCodeBox.IsEnabled = idle;
-        OpenViewerButton.IsVisible = _role == SessionRole.Controlling;
-        OpenViewerButton.IsEnabled = _role == SessionRole.Controlling;
-        StopSessionButton.IsEnabled = !idle;
-        var hasCode = !string.IsNullOrWhiteSpace(HostPairingCodeBox.Text);
-        CopyShareCodeButton.IsEnabled = hasCode;
-        ExportPtlinkButton.IsEnabled = hasCode;
-        PathStatusDot.Fill = new SolidColorBrush(Color.Parse(_role switch
+        _signalingHost.Changed += (_, _) => Dispatcher.UIThread.Post(UpdateHostUi);
+        _client.StateChanged += (_, _) => Dispatcher.UIThread.Post(UpdateSessionUi);
+        _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => SessionStatusText.Text = msg);
+        _client.PairingCodeCreated += (_, code) => Dispatcher.UIThread.Post(() =>
         {
-            SessionRole.Hosting or SessionRole.Controlling => "#36B58B",
-            SessionRole.WaitingHost => "#3087EF",
-            _ => "#8396B0"
-        }));
+            HostPairingCodeBox.Text = code;
+            UpdateSessionUi();
+            SessionStatusText.Text = $"本机配对码已生成（设备 ID: {_client.DeviceId}），可复制分享码或导出 .ptlink 发给控制端。";
+        });
+        _client.IncomingPairingRequested += (_, req) => Dispatcher.UIThread.Post(() =>
+        {
+            _pendingIncoming = req;
+            IncomingPairText.Text = $"收到控制请求 · 对端: {req.TargetDeviceId} · 指纹: {req.SessionFingerprint}";
+            IncomingPairPanel.IsVisible = true;
+        });
+        _client.SessionPending += (_, session) => Dispatcher.UIThread.Post(() =>
+        {
+            PathStatusText.Text = "等待确认";
+            SessionStatusText.Text = $"会话指纹: {session.SessionFingerprint} · 等待被控端点击“允许连接”…";
+        });
+        _client.SessionAuthorized += (_, session) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_client.Role == RemoteSessionRole.Hosting)
+            {
+                PathStatusText.Text = "被控端共享中";
+                SessionStatusText.Text = $"已授权会话 {session.SessionFingerprint}，正在共享本机桌面画面…";
+                StartHostCaptureLoop();
+            }
+            else
+            {
+                PathStatusText.Text = "控制端已连接";
+                SessionStatusText.Text = $"会话已授权（指纹: {session.SessionFingerprint}），已打开远程桌面窗口。";
+                EnsureViewerWindow();
+            }
+        });
+        _client.FrameReceived += (_, frame) => Dispatcher.UIThread.Post(() =>
+        {
+            EnsureViewerWindow();
+            _viewerWindow?.RenderEncodedFrame(frame);
+        });
+        _client.InputReceived += (_, ev) => _inputBridge.Inject(ev, WindowsDesktopInputBridge.GetVirtualScreenBounds());
+        _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
+        {
+            StopHostCaptureLoop();
+            _inputBridge.ReleaseAllPressed();
+            IncomingPairPanel.IsVisible = false;
+            if (_viewerWindow is { } viewer) { _viewerWindow = null; viewer.Close(); }
+            PathStatusText.Text = "已停止";
+            if (!string.IsNullOrWhiteSpace(reason) && reason != "stopped" && reason != "disposed")
+                SessionStatusText.Text = reason;
+        });
+
+        UpdateSessionUi();
     }
 
     public async Task StopAllAsync()
     {
-        await StopSessionCoreAsync();
+        StopHostCaptureLoop();
+        _inputBridge.ReleaseAllPressed();
+        await _client.DisposeAsync();
         await _signalingHost.StopAsync();
+    }
+
+    public async Task ConnectWithProfileAsync(ShareProfile profile)
+    {
+        if (!profile.IsRemoteControl) return;
+        SignalingUrlBox.Text = profile.Hostname;
+        ConnectPairingCodeBox.Text = profile.PairingCode ?? "";
+        await ConnectPeerCoreAsync();
+    }
+
+    private RemoteControlMode CurrentMode() =>
+        ModeBox.SelectedIndex == 1 ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly;
+
+    private RemoteSessionPermissions BuildPermissions() => new(
+        AllowControl: ModeBox.SelectedIndex == 1,
+        BitrateKbps: (int)BitrateSlider.Value,
+        TargetFps: (int)FpsSlider.Value);
+
+    private void UpdateSessionUi()
+    {
+        var role = _client.Role;
+        var idle = role == RemoteSessionRole.None;
+        GeneratePairingButton.IsEnabled = idle;
+        ConnectPeerButton.IsEnabled = idle;
+        ConnectPairingCodeBox.IsEnabled = idle;
+        OpenViewerButton.IsVisible = role == RemoteSessionRole.Controlling;
+        OpenViewerButton.IsEnabled = role == RemoteSessionRole.Controlling;
+        StopSessionButton.IsEnabled = !idle;
+        var hasCode = !string.IsNullOrWhiteSpace(HostPairingCodeBox.Text);
+        CopyShareCodeButton.IsEnabled = hasCode;
+        ExportPtlinkButton.IsEnabled = hasCode;
+        PathStatusDot.Fill = new SolidColorBrush(Color.Parse(role switch
+        {
+            RemoteSessionRole.Hosting or RemoteSessionRole.Controlling => "#36B58B",
+            RemoteSessionRole.WaitingHost => "#3087EF",
+            _ => "#8396B0"
+        }));
     }
 
     private void UpdateHostUi()
@@ -118,7 +174,7 @@ public partial class RemoteControlView : UserControl
 
     private async void StopHost_Click(object? sender, RoutedEventArgs e)
     {
-        await StopSessionCoreAsync();
+        await _client.StopSessionAsync("stopped");
         await _signalingHost.StopAsync();
         SessionStatusText.Text = "信令服务已关闭。";
     }
@@ -134,23 +190,11 @@ public partial class RemoteControlView : UserControl
 
     private async void GeneratePairing_Click(object? sender, RoutedEventArgs e)
     {
-        try
-        {
-            await EnsureConnectedAsync();
-            await SendAsync(new SignalingMessage { Type = "create_pairing" });
-        }
+        try { await _client.CreatePairingCodeAsync(SignalingUrlBox.Text ?? ""); }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
 
     private async void ConnectPeer_Click(object? sender, RoutedEventArgs e) => await ConnectPeerCoreAsync();
-
-    public async Task ConnectWithProfileAsync(ShareProfile profile)
-    {
-        if (!profile.IsRemoteControl) return;
-        SignalingUrlBox.Text = profile.Hostname;
-        ConnectPairingCodeBox.Text = profile.PairingCode ?? "";
-        await ConnectPeerCoreAsync();
-    }
 
     private async Task ConnectPeerCoreAsync()
     {
@@ -172,8 +216,7 @@ public partial class RemoteControlView : UserControl
                 catch { }
             }
             if (string.IsNullOrWhiteSpace(raw)) { SessionStatusText.Text = "请输入对端配对码或分享码 / Enter pairing or share code."; return; }
-            await EnsureConnectedAsync();
-            await SendAsync(new SignalingMessage { Type = "pair_request", PairingCode = raw });
+            await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, BuildPermissions());
         }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
@@ -224,255 +267,42 @@ public partial class RemoteControlView : UserControl
 
     private async void AcceptPair_Click(object? sender, RoutedEventArgs e)
     {
-        if (_pendingIncomingSessionId is null) return;
-        var sessionId = _pendingIncomingSessionId;
-        var fp = _pendingIncomingFingerprint ?? "";
+        if (_pendingIncoming is not { } req) return;
+        _pendingIncoming = null;
         IncomingPairPanel.IsVisible = false;
-        _pendingIncomingSessionId = null;
-
-        var perms = new RemoteSessionPermissions(
-            AllowControl: ModeBox.SelectedIndex == 1,
-            BitrateKbps: (int)BitrateSlider.Value,
-            TargetFps: (int)FpsSlider.Value);
-        _session = new RemoteControlSession(sessionId, fp, perms);
-        _session.Authorize(ConnectionPathMode.Relayed);
-        _role = SessionRole.Hosting;
-        UpdateSessionUi();
-
-        await SendAsync(new SignalingMessage { Type = "pair_response", SessionId = sessionId, Accepted = true });
-        PathStatusText.Text = "被控端共享中";
-        SessionStatusText.Text = $"已授权会话 {fp}，正在共享本机桌面画面…";
-        StartHostCaptureLoop();
+        await _client.AcceptPairingAsync(req.SessionId, req.SessionFingerprint, BuildPermissions());
     }
 
     private async void RejectPair_Click(object? sender, RoutedEventArgs e)
     {
-        if (_pendingIncomingSessionId is null) return;
-        var sessionId = _pendingIncomingSessionId;
+        if (_pendingIncoming is not { } req) return;
+        _pendingIncoming = null;
         IncomingPairPanel.IsVisible = false;
-        _pendingIncomingSessionId = null;
-        await SendAsync(new SignalingMessage { Type = "pair_response", SessionId = sessionId, Accepted = false, Reason = "Host rejected" });
+        await _client.RejectPairingAsync(req.SessionId);
         SessionStatusText.Text = "已拒绝配对请求。";
     }
 
     private async void StopSession_Click(object? sender, RoutedEventArgs e)
     {
-        await StopSessionCoreAsync();
+        await _client.StopSessionAsync("stopped");
         SessionStatusText.Text = "会话已即时停止并撤销授权。";
-    }
-
-    private async Task StopSessionCoreAsync()
-    {
-        _captureCts?.Cancel();
-        _captureCts?.Dispose();
-        _captureCts = null;
-        _inputBridge.ReleaseAllPressed();
-        if (_session is { } active && _socket is { State: WebSocketState.Open })
-        {
-            try { await SendAsync(new SignalingMessage { Type = "session_revoke", SessionId = active.SessionId, Reason = "stopped" }); }
-            catch { }
-        }
-        _session?.Revoke();
-        _session = null;
-        _role = SessionRole.None;
-        UpdateSessionUi();
-        _receiveCts?.Cancel();
-        _receiveCts?.Dispose();
-        _receiveCts = null;
-        _socket?.Dispose();
-        _socket = null;
-        IncomingPairPanel.IsVisible = false;
-        if (_viewerWindow is { } viewer)
-        {
-            _viewerWindow = null;
-            viewer.Close();
-        }
-        PathStatusText.Text = "已停止";
-    }
-
-    private async Task EnsureConnectedAsync()
-    {
-        if (_socket is { State: WebSocketState.Open }) return;
-        _receiveCts?.Cancel();
-        _socket?.Dispose();
-        _socket = new ClientWebSocket();
-        await _socket.ConnectAsync(new Uri((SignalingUrlBox.Text ?? "").Trim()), default);
-        var ts = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        await SendAsync(new SignalingMessage
-        {
-            Type = "register",
-            DeviceId = _identity.DeviceId,
-            PublicKey = _identity.PublicKeySpkiBase64,
-            Timestamp = ts,
-            Signature = _identity.SignBase64($"register:{_identity.DeviceId}:{ts}")
-        });
-        _receiveCts = new CancellationTokenSource();
-        _ = ReceiveLoopAsync(_socket, _receiveCts.Token);
-    }
-
-    private async Task ReceiveLoopAsync(ClientWebSocket socket, CancellationToken ct)
-    {
-        var buffer = new byte[64 * 1024];
-        try
-        {
-            while (!ct.IsCancellationRequested && socket.State == WebSocketState.Open)
-            {
-                using var ms = new MemoryStream();
-                WebSocketReceiveResult res;
-                do
-                {
-                    res = await socket.ReceiveAsync(buffer, ct);
-                    if (res.MessageType == WebSocketMessageType.Close) return;
-                    if (ms.Length + res.Count > SignalingMessage.MaxMediaMessageBytes)
-                        throw new InvalidOperationException("Received frame exceeds 4 MiB limit.");
-                    ms.Write(buffer, 0, res.Count);
-                }
-                while (!res.EndOfMessage);
-
-                var msg = JsonSerializer.Deserialize<SignalingMessage>(ms.GetBuffer().AsSpan(0, (int)ms.Length));
-                if (msg is null) continue;
-                Dispatcher.UIThread.Post(() => HandleSignalingMessage(msg));
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Dispatcher.UIThread.Post(() => SessionStatusText.Text = ex.Message); }
-    }
-
-    private void HandleSignalingMessage(SignalingMessage msg)
-    {
-        switch (msg.Type)
-        {
-            case "registered":
-                PathStatusText.Text = "信令已连接";
-                break;
-            case "pairing_created":
-                HostPairingCodeBox.Text = msg.PairingCode;
-                UpdateSessionUi();
-                SessionStatusText.Text = $"本机配对码已生成（设备 ID: {_identity.DeviceId}），可复制分享码或导出 .ptlink 发给控制端。";
-                break;
-            case "pair_pending":
-                if (msg.SessionId is not null && msg.SessionFingerprint is not null)
-                {
-                    var perms = new RemoteSessionPermissions(
-                        AllowControl: ModeBox.SelectedIndex == 1,
-                        BitrateKbps: (int)BitrateSlider.Value,
-                        TargetFps: (int)FpsSlider.Value);
-                    _session = new RemoteControlSession(msg.SessionId, msg.SessionFingerprint, perms);
-                    _role = SessionRole.WaitingHost;
-                    UpdateSessionUi();
-                    PathStatusText.Text = "等待确认";
-                    SessionStatusText.Text = $"会话指纹: {msg.SessionFingerprint} · 等待被控端点击“允许连接”…";
-                }
-                break;
-            case "pair_incoming":
-                _pendingIncomingSessionId = msg.SessionId;
-                _pendingIncomingFingerprint = msg.SessionFingerprint;
-                IncomingPairText.Text = $"收到控制请求 · 对端: {msg.TargetDeviceId} · 指纹: {msg.SessionFingerprint}";
-                IncomingPairPanel.IsVisible = true;
-                break;
-            case "pair_result":
-                if (msg.Accepted && _session is not null)
-                {
-                    _session.Authorize(ConnectionPathMode.Relayed);
-                    _role = SessionRole.Controlling;
-                    UpdateSessionUi();
-                    PathStatusText.Text = "控制端已连接";
-                    SessionStatusText.Text = $"会话已授权（指纹: {_session.SessionFingerprint}），已打开远程桌面窗口。";
-                    EnsureViewerWindow();
-                }
-                else
-                {
-                    _session?.Revoke();
-                    _session = null;
-                    _role = SessionRole.None;
-                    UpdateSessionUi();
-                    PathStatusText.Text = "已拒绝";
-                    SessionStatusText.Text = msg.Reason ?? "对端拒绝了连接请求。";
-                }
-                break;
-            case "media_frame":
-                if (_session is null || msg.FramePayloadBase64 is null || msg.FrameWidth <= 0 || msg.FrameHeight <= 0) break;
-                var compressed = Convert.FromBase64String(msg.FramePayloadBase64);
-                var bgra = FrameCodec.DecompressBgra(compressed, msg.FrameWidth * msg.FrameHeight * 4);
-                var frame = new RemoteScreenFrame(msg.FrameWidth, msg.FrameHeight, bgra, DateTimeOffset.UtcNow);
-                if (_session.TryAcceptFrame(frame))
-                {
-                    EnsureViewerWindow();
-                    _viewerWindow?.RenderFrame(frame);
-                }
-                break;
-            case "input_event":
-                if (_session is null || msg.InputEventJson is null) break;
-                var ev = JsonSerializer.Deserialize<RemoteInputEvent>(msg.InputEventJson);
-                if (ev is not null && _session.TryAcceptInput(ev))
-                    _inputBridge.Inject(ev, WindowsDesktopInputBridge.GetVirtualScreenBounds());
-                break;
-            case "session_revoked":
-                _ = StopSessionCoreAsync();
-                SessionStatusText.Text = "会话已被对端撤销。";
-                break;
-            case "error":
-                SessionStatusText.Text = msg.Reason ?? "信令错误";
-                break;
-        }
-    }
-
-    private void StartHostCaptureLoop()
-    {
-        _captureCts?.Cancel();
-        _captureCts = new CancellationTokenSource();
-        var ct = _captureCts.Token;
-        _ = Task.Run(async () =>
-        {
-            while (!ct.IsCancellationRequested && _session is { IsAuthenticated: true, IsRevoked: false })
-            {
-                try
-                {
-                    var frame = _capture.CaptureMonitor(0);
-                    if (_session.TryAcceptFrame(frame))
-                    {
-                        var compressed = FrameCodec.CompressBgra(frame.BgraPixels);
-                        var maxBinaryBytes = (SignalingMessage.MaxMediaMessageBytes - 2048) * 3 / 4;
-                        if (compressed.Length <= maxBinaryBytes)
-                        {
-                            await SendAsync(new SignalingMessage
-                            {
-                                Type = "media_frame",
-                                SessionId = _session.SessionId,
-                                FrameWidth = frame.Width,
-                                FrameHeight = frame.Height,
-                                FramePayloadBase64 = Convert.ToBase64String(compressed)
-                            });
-                        }
-                    }
-                    var delayMs = Math.Max(30, 1000 / Math.Max(1, _session.Permissions.TargetFps));
-                    await Task.Delay(delayMs, ct);
-                }
-                catch (OperationCanceledException) { break; }
-                catch { await Task.Delay(250, ct); }
-            }
-        }, ct);
     }
 
     private void OpenViewer_Click(object? sender, RoutedEventArgs e) => EnsureViewerWindow();
 
     private void EnsureViewerWindow()
     {
-        if (_session is null) return;
+        if (_client.Session is not { } session) return;
         if (_viewerWindow is null)
         {
             var viewer = new RemoteViewerWindow();
-            viewer.Configure(_session.SessionFingerprint, _session.Mode);
-            viewer.ModeChanged += (_, mode) => _session?.SetMode(mode);
-            viewer.InputGenerated += async (_, ev) =>
-            {
-                if (_session is { IsAuthenticated: true, Mode: RemoteControlMode.AllowControl })
-                    await SendAsync(new SignalingMessage { Type = "input_event", SessionId = _session.SessionId, InputEventJson = JsonSerializer.Serialize(ev) });
-            };
+            viewer.Configure(session.SessionFingerprint, session.Mode);
+            viewer.ModeChanged += (_, mode) => _client.SetMode(mode);
+            viewer.InputGenerated += async (_, ev) => await _client.SendInputAsync(ev);
             viewer.StopRequested += async (_, _) =>
             {
                 if (ReferenceEquals(_viewerWindow, viewer)) _viewerWindow = null;
-                await StopSessionCoreAsync();
+                await _client.StopSessionAsync("stopped");
             };
             _viewerWindow = viewer;
             viewer.Show();
@@ -483,15 +313,36 @@ public partial class RemoteControlView : UserControl
         }
     }
 
-    private async Task SendAsync(SignalingMessage msg)
+    private void StartHostCaptureLoop()
     {
-        if (_socket is not { State: WebSocketState.Open }) return;
-        await _sendGate.WaitAsync();
-        try
+        StopHostCaptureLoop();
+        _captureCts = new CancellationTokenSource();
+        var ct = _captureCts.Token;
+        _ = Task.Run(async () =>
         {
-            if (_socket is { State: WebSocketState.Open })
-                await _socket.SendAsync(JsonSerializer.SerializeToUtf8Bytes(msg), WebSocketMessageType.Text, true, default);
-        }
-        finally { _sendGate.Release(); }
+            while (!ct.IsCancellationRequested && _client.Session is { IsAuthenticated: true, IsRevoked: false } session)
+            {
+                try
+                {
+                    var frame = _capture.CaptureMonitor(0);
+                    if (session.TryAcceptFrame(frame))
+                    {
+                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps);
+                        await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
+                    }
+                    var delayMs = Math.Max(30, 1000 / Math.Max(1, session.Permissions.TargetFps));
+                    await Task.Delay(delayMs, ct);
+                }
+                catch (OperationCanceledException) { break; }
+                catch { await Task.Delay(250, ct); }
+            }
+        }, ct);
+    }
+
+    private void StopHostCaptureLoop()
+    {
+        _captureCts?.Cancel();
+        _captureCts?.Dispose();
+        _captureCts = null;
     }
 }

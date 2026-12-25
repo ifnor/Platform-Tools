@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -18,17 +19,28 @@ public partial class RemoteViewerWindow : Window
 
     private bool _allowControl;
     private WindowState _restoreState = WindowState.Normal;
+    private WriteableBitmap? _reusableBgra;
+    private Bitmap? _currentDecodedBitmap;
 
     public RemoteViewerWindow()
     {
         InitializeComponent();
         KeyDown += OnWindowKeyDown;
+        KeyUp += OnWindowKeyUp;
         PropertyChanged += (_, e) =>
         {
             if (e.Property == WindowStateProperty)
-                FullscreenButton.Content = WindowState == WindowState.FullScreen ? "退出全屏 (F11)" : "全屏 (F11)";
+            {
+                var isFull = WindowState == WindowState.FullScreen;
+                FullscreenButton.Content = isFull ? "退出全屏 (F11)" : "全屏 (F11)";
+                if (isFull) SetHudCollapsed(true);
+            }
         };
-        Closed += (_, _) => StopRequested?.Invoke(this, EventArgs.Empty);
+        Closed += (_, _) =>
+        {
+            DisposeBitmaps();
+            StopRequested?.Invoke(this, EventArgs.Empty);
+        };
     }
 
     public void Configure(string fingerprint, RemoteControlMode mode)
@@ -38,19 +50,60 @@ public partial class RemoteViewerWindow : Window
         SetMode(mode, notify: false);
     }
 
-    public void RenderFrame(RemoteScreenFrame frame)
+    public void RenderEncodedFrame(EncodedRemoteFrame encoded)
     {
-        var bmp = new WriteableBitmap(new PixelSize(frame.Width, frame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        using (var fb = bmp.Lock())
-            Marshal.Copy(frame.BgraPixels, 0, fb.Address, Math.Min(frame.BgraPixels.Length, fb.RowBytes * fb.Size.Height));
-        FrameImage.Source = bmp;
+        if (string.Equals(encoded.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
+        {
+            using var ms = new MemoryStream(encoded.Payload, writable: false);
+            var next = new Bitmap(ms);
+            var old = _currentDecodedBitmap;
+            _currentDecodedBitmap = next;
+            FrameImage.Source = next;
+            old?.Dispose();
+        }
+        else
+        {
+            var bgra = FrameCodec.DecompressBgra(encoded.Payload, encoded.Width * encoded.Height * 4);
+            RenderBgraPixels(encoded.Width, encoded.Height, bgra);
+        }
+
         FrameImage.IsVisible = true;
         PlaceholderPanel.IsVisible = false;
-        HeaderStatusText.Text = $"实时画面 · {frame.Width}×{frame.Height}";
+        HeaderStatusText.Text = $"实时画面 · {encoded.Width}×{encoded.Height}";
+    }
+
+    private void RenderBgraPixels(int width, int height, byte[] bgra)
+    {
+        if (_reusableBgra is null || _reusableBgra.PixelSize.Width != width || _reusableBgra.PixelSize.Height != height)
+        {
+            _reusableBgra?.Dispose();
+            _reusableBgra = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            FrameImage.Source = _reusableBgra;
+        }
+        using (var fb = _reusableBgra.Lock())
+            Marshal.Copy(bgra, 0, fb.Address, Math.Min(bgra.Length, fb.RowBytes * fb.Size.Height));
+        FrameImage.InvalidateVisual();
+    }
+
+    private void DisposeBitmaps()
+    {
+        FrameImage.Source = null;
+        _reusableBgra?.Dispose();
+        _reusableBgra = null;
+        _currentDecodedBitmap?.Dispose();
+        _currentDecodedBitmap = null;
     }
 
     private void ViewOnly_Click(object? sender, RoutedEventArgs e) => SetMode(RemoteControlMode.ViewOnly, notify: true);
     private void AllowControl_Click(object? sender, RoutedEventArgs e) => SetMode(RemoteControlMode.AllowControl, notify: true);
+    private void CollapseHud_Click(object? sender, RoutedEventArgs e) => SetHudCollapsed(true);
+    private void ExpandHud_Click(object? sender, RoutedEventArgs e) => SetHudCollapsed(false);
+
+    private void SetHudCollapsed(bool collapsed)
+    {
+        HudExpandedBar.IsVisible = !collapsed;
+        HudCollapsedPill.IsVisible = collapsed;
+    }
 
     private void SetMode(RemoteControlMode mode, bool notify)
     {
@@ -68,10 +121,27 @@ public partial class RemoteViewerWindow : Window
         {
             ToggleFullscreen();
             e.Handled = true;
+            return;
         }
-        else if (e.Key == Key.Escape && WindowState == WindowState.FullScreen)
+        if (e.Key == Key.Escape && WindowState == WindowState.FullScreen)
         {
             WindowState = _restoreState;
+            SetHudCollapsed(false);
+            e.Handled = true;
+            return;
+        }
+        if (_allowControl && TryMapKeyToVirtualKey(e.Key, out var vk))
+        {
+            InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.KeyDown, ButtonOrKeyCode: vk));
+            e.Handled = true;
+        }
+    }
+
+    private void OnWindowKeyUp(object? sender, KeyEventArgs e)
+    {
+        if (_allowControl && e.Key != Key.F11 && TryMapKeyToVirtualKey(e.Key, out var vk))
+        {
+            InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.KeyUp, ButtonOrKeyCode: vk));
             e.Handled = true;
         }
     }
@@ -81,6 +151,7 @@ public partial class RemoteViewerWindow : Window
         if (WindowState == WindowState.FullScreen)
         {
             WindowState = _restoreState;
+            SetHudCollapsed(false);
         }
         else
         {
@@ -92,8 +163,39 @@ public partial class RemoteViewerWindow : Window
     private void Stop_Click(object? sender, RoutedEventArgs e) => Close();
 
     private void Frame_PointerMoved(object? sender, PointerEventArgs e) => EmitPointer(RemoteInputKind.MouseMove, e, 0);
-    private void Frame_PointerPressed(object? sender, PointerPressedEventArgs e) => EmitPointer(RemoteInputKind.MouseDown, e, e.GetCurrentPoint(FrameImage).Properties.IsRightButtonPressed ? 2 : 1);
-    private void Frame_PointerReleased(object? sender, PointerReleasedEventArgs e) => EmitPointer(RemoteInputKind.MouseUp, e, 1);
+
+    private void Frame_PointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var button = e.GetCurrentPoint(FrameImage).Properties.PointerUpdateKind switch
+        {
+            PointerUpdateKind.RightButtonPressed => 2,
+            PointerUpdateKind.MiddleButtonPressed => 3,
+            _ => 1
+        };
+        EmitPointer(RemoteInputKind.MouseDown, e, button);
+    }
+
+    private void Frame_PointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        var button = e.GetCurrentPoint(FrameImage).Properties.PointerUpdateKind switch
+        {
+            PointerUpdateKind.RightButtonReleased => 2,
+            PointerUpdateKind.MiddleButtonReleased => 3,
+            _ => 1
+        };
+        EmitPointer(RemoteInputKind.MouseUp, e, button);
+    }
+
+    private void Frame_PointerWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (!_allowControl) return;
+        var bounds = FrameImage.Bounds;
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        var pos = e.GetPosition(FrameImage);
+        var delta = (int)Math.Round(e.Delta.Y * 120);
+        if (delta != 0)
+            InputGenerated?.Invoke(this, new RemoteInputEvent(RemoteInputKind.MouseWheel, pos.X / bounds.Width, pos.Y / bounds.Height, WheelDelta: delta));
+    }
 
     private void EmitPointer(RemoteInputKind kind, PointerEventArgs e, int button)
     {
@@ -102,5 +204,49 @@ public partial class RemoteViewerWindow : Window
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
         var pos = e.GetPosition(FrameImage);
         InputGenerated?.Invoke(this, new RemoteInputEvent(kind, pos.X / bounds.Width, pos.Y / bounds.Height, button));
+    }
+
+    internal static bool TryMapKeyToVirtualKey(Key key, out int vk)
+    {
+        if (key is >= Key.A and <= Key.Z) { vk = 0x41 + (key - Key.A); return true; }
+        if (key is >= Key.D0 and <= Key.D9) { vk = 0x30 + (key - Key.D0); return true; }
+        if (key is >= Key.F1 and <= Key.F12) { vk = 0x70 + (key - Key.F1); return true; }
+        vk = key switch
+        {
+            Key.Back => 0x08,
+            Key.Tab => 0x09,
+            Key.Enter => 0x0D,
+            Key.LeftShift or Key.RightShift => 0x10,
+            Key.LeftCtrl or Key.RightCtrl => 0x11,
+            Key.LeftAlt or Key.RightAlt => 0x12,
+            Key.CapsLock => 0x14,
+            Key.Escape => 0x1B,
+            Key.Space => 0x20,
+            Key.PageUp => 0x21,
+            Key.PageDown => 0x22,
+            Key.End => 0x23,
+            Key.Home => 0x24,
+            Key.Left => 0x25,
+            Key.Up => 0x26,
+            Key.Right => 0x27,
+            Key.Down => 0x28,
+            Key.Insert => 0x2D,
+            Key.Delete => 0x2E,
+            Key.LWin => 0x5B,
+            Key.RWin => 0x5C,
+            Key.OemSemicolon => 0xBA,
+            Key.OemPlus => 0xBB,
+            Key.OemComma => 0xBC,
+            Key.OemMinus => 0xBD,
+            Key.OemPeriod => 0xBE,
+            Key.OemQuestion => 0xBF,
+            Key.OemTilde => 0xC0,
+            Key.OemOpenBrackets => 0xDB,
+            Key.OemPipe => 0xDC,
+            Key.OemCloseBrackets => 0xDD,
+            Key.OemQuotes => 0xDE,
+            _ => 0
+        };
+        return vk != 0;
     }
 }

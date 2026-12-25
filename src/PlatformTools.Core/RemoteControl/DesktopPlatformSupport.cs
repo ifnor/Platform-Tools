@@ -159,18 +159,26 @@ public sealed class WindowsDesktopInputBridge : IInputInjector
         var absY = (int)Math.Round((y - virtualBounds.Top) * 65535.0 / Math.Max(1, virtualBounds.Height - 1));
 
         var input = new INPUT();
-        if (ev.Kind is RemoteInputKind.MouseMove or RemoteInputKind.MouseDown or RemoteInputKind.MouseUp)
+        if (ev.Kind is RemoteInputKind.MouseMove or RemoteInputKind.MouseDown or RemoteInputKind.MouseUp or RemoteInputKind.MouseWheel)
         {
             input.type = 0; // INPUT_MOUSE
             input.U.mi.dx = absX;
             input.U.mi.dy = absY;
-            input.U.mi.dwFlags = 0x8000 /* MOUSEEVENTF_ABSOLUTE */ | 0x4000 /* MOUSEEVENTF_VIRTUALDESK */ | ev.Kind switch
+            if (ev.Kind == RemoteInputKind.MouseWheel)
             {
-                RemoteInputKind.MouseMove => 0x0001u,
-                RemoteInputKind.MouseDown => ev.ButtonOrKeyCode == 2 ? 0x0008u : 0x0002u,
-                RemoteInputKind.MouseUp => ev.ButtonOrKeyCode == 2 ? 0x0010u : 0x0004u,
-                _ => 0u
-            };
+                input.U.mi.mouseData = unchecked((uint)ev.WheelDelta);
+                input.U.mi.dwFlags = 0x0800u; // MOUSEEVENTF_WHEEL
+            }
+            else
+            {
+                input.U.mi.dwFlags = 0x8000 /* MOUSEEVENTF_ABSOLUTE */ | 0x4000 /* MOUSEEVENTF_VIRTUALDESK */ | ev.Kind switch
+                {
+                    RemoteInputKind.MouseMove => 0x0001u,
+                    RemoteInputKind.MouseDown => ev.ButtonOrKeyCode switch { 2 => 0x0008u, 3 => 0x0020u, _ => 0x0002u },
+                    RemoteInputKind.MouseUp => ev.ButtonOrKeyCode switch { 2 => 0x0010u, 3 => 0x0040u, _ => 0x0004u },
+                    _ => 0u
+                };
+            }
         }
         else
         {

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
 using System.Text;
+using PlatformTools.App.Services;
 
 namespace PlatformTools.Core.RemoteControl;
 
@@ -51,12 +52,39 @@ public sealed class DeviceIdentity : IDisposable
     public string DeviceId { get; }
     public string PublicKeySpkiBase64 { get; }
 
-    public DeviceIdentity()
+    public DeviceIdentity() : this(ECDsa.Create(ECCurve.NamedCurves.nistP256)) { }
+
+    private DeviceIdentity(ECDsa key)
     {
-        _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        _key = key;
         var spki = _key.ExportSubjectPublicKeyInfo();
         PublicKeySpkiBase64 = Convert.ToBase64String(spki);
         DeviceId = Convert.ToHexString(SHA256.HashData(spki))[..16].ToLowerInvariant();
+    }
+
+    internal static DeviceIdentity LoadOrCreate(SecretStore store, string secretName = "remote-device-identity")
+    {
+        var saved = store.Load(secretName);
+        if (!string.IsNullOrWhiteSpace(saved))
+        {
+            try
+            {
+                var pkcs8 = Convert.FromBase64String(saved);
+                try
+                {
+                    var key = ECDsa.Create();
+                    key.ImportPkcs8PrivateKey(pkcs8, out _);
+                    return new DeviceIdentity(key);
+                }
+                finally { CryptographicOperations.ZeroMemory(pkcs8); }
+            }
+            catch { /* Regenerate if stored key is unreadable. */ }
+        }
+        var created = new DeviceIdentity();
+        var exported = created._key.ExportPkcs8PrivateKey();
+        try { store.Save(secretName, Convert.ToBase64String(exported)); }
+        finally { CryptographicOperations.ZeroMemory(exported); }
+        return created;
     }
 
     public string SignBase64(string message) =>
@@ -106,6 +134,7 @@ public sealed record SignalingMessage
     public string? Reason { get; init; }
     public int FrameWidth { get; init; }
     public int FrameHeight { get; init; }
+    public string? FrameEncoding { get; init; }
     public string? FramePayloadBase64 { get; init; }
     public string? InputEventJson { get; init; }
 }
