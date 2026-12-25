@@ -87,7 +87,6 @@ jobs:
           - { os: ubuntu-24.04, rid: linux-x64 }
           - { os: ubuntu-24.04-arm, rid: linux-arm64 }
           - { os: macos-15-intel, rid: osx-x64 }
-          - { os: macos-15-intel, rid: osx-arm64 }
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -115,6 +114,53 @@ jobs:
             artifacts/*-app.zip
             artifacts/*.deb
             artifacts/*.AppImage
+            artifacts/*.dmg
+  package-macos-arm64:
+    needs: [version, test]
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      RID: osx-arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: bash scripts/package-unix.sh "$VERSION" "$RID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlatformTools-osx-arm64
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            artifacts/*-portable.tar.gz
+            artifacts/*-app.zip
+            artifacts/*.dmg
+  package-macos-arm64-fallback:
+    needs: [version, test, package-macos-arm64]
+    if: ${{ always() && needs.test.result == 'success' && needs.package-macos-arm64.result != 'success' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      RID: osx-arm64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: bash scripts/package-unix.sh "$VERSION" "$RID"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PlatformTools-osx-arm64
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            artifacts/*-portable.tar.gz
+            artifacts/*-app.zip
             artifacts/*.dmg
   package-android:
     needs: [version, test]
@@ -163,7 +209,8 @@ jobs:
           retention-days: 14
           path: artifacts/PlatformTools-*-android-arm64.apk
   publish:
-    needs: [version, package-windows, package-unix, package-android]
+    needs: [version, package-windows, package-unix, package-macos-arm64, package-macos-arm64-fallback, package-android]
+    if: ${{ always() && needs.version.result == 'success' && needs.package-windows.result == 'success' && needs.package-unix.result == 'success' && needs.package-android.result == 'success' && (needs.package-macos-arm64.result == 'success' || needs.package-macos-arm64-fallback.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
