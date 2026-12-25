@@ -2,37 +2,93 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PlatformTools.Android.AndroidApp"
              RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="PageBrush" Color="#F4F7FB"/>
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="SoftBrush" Color="#EFF4FA"/>
+          <SolidColorBrush x:Key="InputBrush" Color="#F7FAFD"/>
+          <SolidColorBrush x:Key="LineBrush" Color="#E2E8F2"/>
+          <SolidColorBrush x:Key="InkBrush" Color="#111D32"/>
+          <SolidColorBrush x:Key="MutedBrush" Color="#6C7C94"/>
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#E8F2FF"/>
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="PageBrush" Color="#0C1320"/>
+          <SolidColorBrush x:Key="SurfaceBrush" Color="#152033"/>
+          <SolidColorBrush x:Key="SoftBrush" Color="#1C2A40"/>
+          <SolidColorBrush x:Key="InputBrush" Color="#1A273C"/>
+          <SolidColorBrush x:Key="LineBrush" Color="#283852"/>
+          <SolidColorBrush x:Key="InkBrush" Color="#EEF4FF"/>
+          <SolidColorBrush x:Key="MutedBrush" Color="#93A6C0"/>
+          <SolidColorBrush x:Key="AccentSoftBrush" Color="#1D3860"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
   <Application.Styles>
     <FluentTheme />
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.muted">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
+    <Style Selector="TextBlock.eyebrow">
+      <Setter Property="FontSize" Value="11.5"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
+    </Style>
     <Style Selector="Border.card">
-      <Setter Property="Background" Value="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"/>
-      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlForegroundBaseLowBrush}"/>
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="16"/>
-      <Setter Property="Padding" Value="16"/>
+      <Setter Property="CornerRadius" Value="18"/>
+      <Setter Property="Padding" Value="18"/>
+      <Setter Property="BoxShadow" Value="0 3 14 0 #0D111D32"/>
     </Style>
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="#1677FF"/>
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="14,10"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="16,13"/>
     </Style>
     <Style Selector="Button.secondary">
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="12,9"/>
+      <Setter Property="Background" Value="{DynamicResource SoftBrush}"/>
+      <Setter Property="Foreground" Value="{DynamicResource InkBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="13.5"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="14,12"/>
+    </Style>
+    <Style Selector="Button.danger">
+      <Setter Property="Background" Value="#1FDA6262"/>
+      <Setter Property="Foreground" Value="#E05252"/>
+      <Setter Property="BorderBrush" Value="#40DA6262"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="14,12"/>
     </Style>
     <Style Selector="Button.navtab">
       <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/>
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="6,8"/>
+      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="Padding" Value="4,8"/>
       <Setter Property="HorizontalAlignment" Value="Stretch"/>
       <Setter Property="HorizontalContentAlignment" Value="Center"/>
-      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="FontSize" Value="11"/>
     </Style>
     <Style Selector="Button.navtab.active">
-      <Setter Property="Background" Value="#221677FF"/>
+      <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
       <Setter Property="Foreground" Value="#1677FF"/>
       <Setter Property="FontWeight" Value="Bold"/>
     </Style>
@@ -41,15 +97,29 @@
       <Setter Property="Foreground" Value="#E6EDF3"/>
       <Setter Property="BorderBrush" Value="#30363D"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="12,8"/>
       <Setter Property="FontSize" Value="12"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
     </Style>
+    <Style Selector="Button.keypill.active">
+      <Setter Property="Background" Value="#1677FF"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderBrush" Value="#1677FF"/>
+    </Style>
     <Style Selector="TextBox">
-      <Setter Property="CornerRadius" Value="10"/>
-      <Setter Property="Padding" Value="12,10"/>
-      <Setter Property="MinHeight" Value="42"/>
+      <Setter Property="Background" Value="{DynamicResource InputBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="12"/>
+      <Setter Property="Padding" Value="14,12"/>
+      <Setter Property="MinHeight" Value="46"/>
+      <Setter Property="FontSize" Value="14"/>
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="#1677FF"/>
+      <Setter Property="BorderThickness" Value="1.5"/>
+      <Setter Property="Background" Value="{DynamicResource SurfaceBrush}"/>
     </Style>
   </Application.Styles>
 </Application>

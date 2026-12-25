@@ -82,8 +82,13 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
             }
         }
 
-        var listener = new TcpListener(IPAddress.Loopback, options.Port);
-        listener.Server.ExclusiveAddressUse = true;
+#if ANDROID
+        var bindAddress = IPAddress.Any;
+#else
+        var bindAddress = IPAddress.Loopback;
+#endif
+        var listener = new TcpListener(bindAddress, options.Port);
+        if (OperatingSystem.IsWindows()) listener.Server.ExclusiveAddressUse = true;
         try
         {
             listener.Start();
@@ -329,12 +334,17 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
             case "PASV":
             case "EPSV":
             {
+#if ANDROID
+                var pasvBind = IPAddress.Any;
+#else
+                var pasvBind = IPAddress.Loopback;
+#endif
                 TcpListener? listener = null;
                 for (var attempt = 0; attempt < 10; attempt++)
                 {
                     var p = nextPassivePort();
-                    var candidate = new TcpListener(IPAddress.Loopback, p);
-                    candidate.Server.ExclusiveAddressUse = true;
+                    var candidate = new TcpListener(pasvBind, p);
+                    if (OperatingSystem.IsWindows()) candidate.Server.ExclusiveAddressUse = true;
                     try { candidate.Start(); listener = candidate; break; }
                     catch { candidate.Stop(); }
                 }
@@ -342,9 +352,20 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
                 setPassive(listener);
                 var port = ((IPEndPoint)listener.LocalEndpoint).Port;
                 if (cmd == "EPSV")
+                {
                     await writer.WriteLineAsync($"229 Entering Extended Passive Mode (|||{port}|)");
+                }
                 else
-                    await writer.WriteLineAsync($"227 Entering Passive Mode (127,0,0,1,{port >> 8},{port & 0xFF}).");
+                {
+                    var ipBytes = IPAddress.Loopback.GetAddressBytes();
+                    if (pasvBind.Equals(IPAddress.Any))
+                    {
+                        var lan = PlatformTools.Core.RemoteControl.LanDirectTransport.GetLocalIpv4Candidates(port).FirstOrDefault(c => !c.StartsWith("127.0.0.1"));
+                        if (lan is not null && IPEndPoint.TryParse(lan, out var lanEp))
+                            ipBytes = lanEp.Address.GetAddressBytes();
+                    }
+                    await writer.WriteLineAsync($"227 Entering Passive Mode ({ipBytes[0]},{ipBytes[1]},{ipBytes[2]},{ipBytes[3]},{port >> 8},{port & 0xFF}).");
+                }
                 break;
             }
 

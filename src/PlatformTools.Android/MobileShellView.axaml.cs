@@ -26,7 +26,10 @@ public partial class MobileShellView : UserControl
     private ShareProfile? _parsedProfile;
     private Bitmap? _decodedBitmap;
     private WriteableBitmap? _reusableBgra;
-    private bool _allowControl;
+    private int _frameWidth = 1280;
+    private int _frameHeight = 720;
+    private bool _allowControl = true;
+    private bool _hostAllowsControl = true;
     private bool _trackpadMode;
     private bool _pointerDown;
     private Point _lastPointerPos;
@@ -46,13 +49,16 @@ public partial class MobileShellView : UserControl
             StopRemoteButton.IsEnabled = true;
             ConnectRemoteButton.IsEnabled = false;
             RemoteViewerOverlay.IsVisible = true;
+            SetControlMode(s.Mode == RemoteControlMode.AllowControl);
             ViewerTelemetryText.Text = $"E2EE · {_client.ActivePathDetail}";
         });
         _client.HostModeSynced += (_, allowed) => Dispatcher.UIThread.Post(() =>
         {
-            if (!allowed) SetControlMode(false);
+            _hostAllowsControl = allowed;
+            HostLockedBanner.IsVisible = !allowed;
             TouchControlToggleBtn.IsEnabled = allowed;
-            if (!allowed) TouchControlToggleBtn.Content = "被控端锁定";
+            SetControlMode(allowed);
+            if (!allowed) TouchControlToggleBtn.Content = "仅查看(锁定)";
         });
         _client.TelemetryUpdated += (_, t) => Dispatcher.UIThread.Post(() =>
         {
@@ -127,6 +133,8 @@ public partial class MobileShellView : UserControl
 
     private void RenderFrame(EncodedRemoteFrame encoded)
     {
+        _frameWidth = Math.Max(1, encoded.Width);
+        _frameHeight = Math.Max(1, encoded.Height);
         if (string.Equals(encoded.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
         {
             using var ms = new MemoryStream(encoded.Payload, writable: false);
@@ -158,13 +166,17 @@ public partial class MobileShellView : UserControl
         _reusableBgra?.Dispose(); _reusableBgra = null;
     }
 
-    private void ToggleControl_Click(object? s, RoutedEventArgs e) => SetControlMode(!_allowControl);
+    private void ToggleControl_Click(object? s, RoutedEventArgs e)
+    {
+        if (_hostAllowsControl) SetControlMode(!_allowControl);
+    }
 
     private void SetControlMode(bool allow)
     {
-        _allowControl = allow;
-        _client.SetMode(allow ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly);
-        TouchControlToggleBtn.Content = allow ? "控制中" : "仅查看";
+        _allowControl = allow && _hostAllowsControl;
+        _client.SetMode(_allowControl ? RemoteControlMode.AllowControl : RemoteControlMode.ViewOnly);
+        TouchControlToggleBtn.Content = _allowControl ? "控制中" : "仅查看";
+        TouchControlToggleBtn.Classes.Set("active", _allowControl);
     }
 
     private void ToggleTouchMode_Click(object? s, RoutedEventArgs e)
@@ -182,6 +194,7 @@ public partial class MobileShellView : UserControl
         if (!_trackpadMode && TryNormalize(pos, out var nx, out var ny))
         {
             _cursorX = nx; _cursorY = ny;
+            await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseMove, _cursorX, _cursorY));
             await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 1));
         }
     }
@@ -229,8 +242,14 @@ public partial class MobileShellView : UserControl
     {
         var bounds = RemoteCanvas.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0) { nx = ny = 0; return false; }
-        nx = Math.Clamp(pos.X / bounds.Width, 0, 1);
-        ny = Math.Clamp(pos.Y / bounds.Height, 0, 1);
+        // Compute exact displayed image rect inside Uniform letterboxed Image control
+        var scale = Math.Min(bounds.Width / _frameWidth, bounds.Height / _frameHeight);
+        var imgW = _frameWidth * scale;
+        var imgH = _frameHeight * scale;
+        var offsetX = (bounds.Width - imgW) / 2.0;
+        var offsetY = (bounds.Height - imgH) / 2.0;
+        nx = Math.Clamp((pos.X - offsetX) / imgW, 0, 1);
+        ny = Math.Clamp((pos.Y - offsetY) / imgH, 0, 1);
         return true;
     }
 
@@ -278,7 +297,7 @@ public partial class MobileShellView : UserControl
             _parsedProfile = ShareProfile.Parse(ShareCodeBox.Text ?? "");
             ShowParsedProfile(_parsedProfile);
         }
-        catch (Exception ex) { ConnectResultText.Text = ex.Message; OpenParsedActionButton.IsVisible = false; }
+        catch (Exception ex) { ConnectResultBox.IsVisible = true; ConnectResultText.Text = ex.Message; OpenParsedActionButton.IsVisible = false; }
     }
 
     private async void ImportPtlink_Click(object? s, RoutedEventArgs e)
@@ -304,11 +323,12 @@ public partial class MobileShellView : UserControl
             _parsedProfile = ShareProfile.ParseBytes(bytes, pwd);
             ShowParsedProfile(_parsedProfile);
         }
-        catch (Exception ex) { ConnectResultText.Text = ex.Message; OpenParsedActionButton.IsVisible = false; }
+        catch (Exception ex) { ConnectResultBox.IsVisible = true; ConnectResultText.Text = ex.Message; OpenParsedActionButton.IsVisible = false; }
     }
 
     private void ShowParsedProfile(ShareProfile p)
     {
+        ConnectResultBox.IsVisible = true;
         ConnectResultText.Text = $"名称：{p.Name}\n协议：{p.Protocol.ToUpperInvariant()}\n目标：{p.Hostname}";
         OpenParsedActionButton.IsVisible = p.IsRemoteControl || p.Protocol is "http" or "https";
         OpenParsedActionButton.Content = p.IsRemoteControl ? "一键连接远程桌面" : "在浏览器中打开";

@@ -65,8 +65,10 @@ internal static class SharedFileAccess
     public static void ValidateRoot(string root)
     {
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException("网站目录不存在 / Document root does not exist.");
+#if !ANDROID
         for (var directory = new DirectoryInfo(root); directory is not null; directory = directory.Parent)
             if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("网站目录不能经过符号链接或联接点 / Document roots must not use symbolic links or junctions.");
+#endif
     }
 }

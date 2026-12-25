@@ -1,79 +1,137 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Class="PlatformTools.Android.MobileShellView">
+             x:Class="PlatformTools.Android.MobileShellView"
+             Background="{DynamicResource PageBrush}">
   <Grid>
     <!-- Main Mobile Tab Shell -->
     <Grid x:Name="MainShell" RowDefinitions="*,Auto">
+
       <!-- Tab 1: Remote Control (Controller) -->
-      <ScrollViewer x:Name="TabRemote" Padding="16,20,16,16">
-        <StackPanel Spacing="14">
-          <StackPanel Spacing="4">
-            <TextBlock Text="远程控制" FontSize="24" FontWeight="Bold"/>
-            <TextBlock Text="E2EE 加密 · 局域网 / IPv6 / 公网 UDP 直连优先" Opacity="0.7" FontSize="12.5"/>
-          </StackPanel>
+      <ScrollViewer x:Name="TabRemote" Padding="18,44,18,18">
+        <StackPanel Spacing="16">
+          <!-- Hero Header -->
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="4">
+              <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="远程控制" FontSize="26" FontWeight="Bold"/>
+                <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
+                  <TextBlock Text="E2EE · P2P" FontSize="10.5" FontWeight="Bold" Foreground="#1677FF"/>
+                </Border>
+              </StackPanel>
+              <TextBlock Text="手机端直连控制电脑桌面，支持中英文输入与触控板" Classes="muted" FontSize="12.5"/>
+            </StackPanel>
+          </Grid>
 
+          <!-- Connect Card -->
           <Border Classes="card">
-            <StackPanel Spacing="12">
-              <TextBlock Text="信令服务地址" FontSize="12" FontWeight="SemiBold" Opacity="0.75"/>
-              <TextBox x:Name="SignalingUrlBox" Text="ws://192.168.1.100:9090/ws" PlaceholderText="wss://xxxx.trycloudflare.com/ws"/>
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="6">
+                <TextBlock Text="信令服务地址" Classes="eyebrow"/>
+                <TextBox x:Name="SignalingUrlBox" Text="ws://192.168.1.100:9090/ws" FontFamily="monospace" PlaceholderText="wss://xxxx.trycloudflare.com/ws"/>
+              </StackPanel>
 
-              <TextBlock Text="配对码或一键分享码" FontSize="12" FontWeight="SemiBold" Opacity="0.75"/>
-              <TextBox x:Name="PairingCodeBox" PlaceholderText="输入 8 位配对码或粘贴分享码"/>
+              <StackPanel Spacing="6">
+                <TextBlock Text="配对码 / 一键分享码" Classes="eyebrow"/>
+                <TextBox x:Name="PairingCodeBox" FontFamily="monospace" FontWeight="SemiBold" PlaceholderText="输入 8 位配对码或直接粘贴分享码"/>
+              </StackPanel>
 
-              <TextBlock Text="无人值守访问密码（可选）" FontSize="12" FontWeight="SemiBold" Opacity="0.75"/>
-              <TextBox x:Name="UnattendedPassBox" PasswordChar="●" PlaceholderText="如对方开启无人值守可填写固定密码"/>
+              <StackPanel Spacing="6">
+                <TextBlock Text="无人值守密码（可选）" Classes="eyebrow"/>
+                <TextBox x:Name="UnattendedPassBox" PasswordChar="●" PlaceholderText="如电脑开启无人值守可填写固定密码"/>
+              </StackPanel>
 
-              <Grid ColumnDefinitions="*,10,Auto">
+              <Grid ColumnDefinitions="*,10,Auto" Margin="0,4,0,0">
                 <Button x:Name="ConnectRemoteButton" Classes="primary" Content="连接远端桌面" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ConnectRemote_Click"/>
-                <Button x:Name="StopRemoteButton" Grid.Column="2" Classes="secondary" Content="停止" IsEnabled="False" Click="StopRemote_Click"/>
+                <Button x:Name="StopRemoteButton" Grid.Column="2" Classes="danger" Content="断开" IsEnabled="False" Click="StopRemote_Click"/>
               </Grid>
 
-              <TextBlock x:Name="RemoteStatusText" FontSize="12.5" Opacity="0.8" TextWrapping="Wrap"/>
+              <Border Background="{DynamicResource SoftBrush}" CornerRadius="12" Padding="12,10">
+                <TextBlock x:Name="RemoteStatusText" Text="就绪 · 电脑端开启信令后输入配对码或粘贴分享码" Classes="muted" FontSize="12.5" TextWrapping="Wrap"/>
+              </Border>
             </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
 
       <!-- Tab 2: Connect (.ptlink / Share Code) -->
-      <ScrollViewer x:Name="TabConnect" IsVisible="False" Padding="16,20,16,16">
-        <StackPanel Spacing="14">
+      <ScrollViewer x:Name="TabConnect" IsVisible="False" Padding="18,44,18,18">
+        <StackPanel Spacing="16">
           <StackPanel Spacing="4">
-            <TextBlock Text="连接分享服务" FontSize="24" FontWeight="Bold"/>
-            <TextBlock Text="粘贴分享码或导入加密 .ptlink 文件" Opacity="0.7" FontSize="12.5"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="连接服务" FontSize="26" FontWeight="Bold"/>
+              <Border Background="{DynamicResource AccentSoftBrush}" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
+                <TextBlock Text=".ptlink" FontSize="10.5" FontWeight="Bold" Foreground="#1677FF"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="解析一键分享码或 AES-256-GCM 加密 .ptlink 文件" Classes="muted" FontSize="12.5"/>
           </StackPanel>
 
           <Border Classes="card">
-            <StackPanel Spacing="12">
-              <TextBox x:Name="ShareCodeBox" AcceptsReturn="True" MinHeight="88" TextWrapping="Wrap" PlaceholderText="粘贴分享码…"/>
-              <TextBox x:Name="PtlinkPasswordBox" PasswordChar="●" PlaceholderText=".ptlink 解锁密码（未加密留空）"/>
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="6">
+                <TextBlock Text="分享码" Classes="eyebrow"/>
+                <TextBox x:Name="ShareCodeBox" AcceptsReturn="True" MinHeight="92" FontFamily="monospace" FontSize="13" TextWrapping="Wrap" PlaceholderText="在此粘贴分享码…"/>
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="解锁密码（未加密留空）" Classes="eyebrow"/>
+                <TextBox x:Name="PtlinkPasswordBox" PasswordChar="●" PlaceholderText="输入 .ptlink 密码"/>
+              </StackPanel>
+
               <Grid ColumnDefinitions="*,10,*">
                 <Button Classes="primary" Content="解析分享码" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ParseShare_Click"/>
                 <Button Grid.Column="2" Classes="secondary" Content="导入 .ptlink" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ImportPtlink_Click"/>
               </Grid>
-              <TextBlock x:Name="ConnectResultText" FontSize="13" TextWrapping="Wrap"/>
-              <Button x:Name="OpenParsedActionButton" Classes="primary" Content="立即连接 / 打开" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OpenParsedAction_Click"/>
+
+              <Border x:Name="ConnectResultBox" IsVisible="False" Background="{DynamicResource SoftBrush}" CornerRadius="12" Padding="14,12">
+                <StackPanel Spacing="10">
+                  <TextBlock x:Name="ConnectResultText" FontSize="13" TextWrapping="Wrap"/>
+                  <Button x:Name="OpenParsedActionButton" Classes="primary" Content="立即连接 / 打开" IsVisible="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="OpenParsedAction_Click"/>
+                </StackPanel>
+              </Border>
             </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
 
       <!-- Tab 3: Phone FTP Server -->
-      <ScrollViewer x:Name="TabFtp" IsVisible="False" Padding="16,20,16,16">
-        <StackPanel Spacing="14">
+      <ScrollViewer x:Name="TabFtp" IsVisible="False" Padding="18,44,18,18">
+        <StackPanel Spacing="16">
           <StackPanel Spacing="4">
-            <TextBlock Text="手机本地 FTP" FontSize="24" FontWeight="Bold"/>
-            <TextBlock Text="在局域网内共享手机应用目录（默认只读、支持匿名）" Opacity="0.7" FontSize="12.5"/>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Text="手机 FTP" FontSize="26" FontWeight="Bold"/>
+              <Border Background="#1A2CA57B" CornerRadius="10" Padding="8,3" VerticalAlignment="Center">
+                <TextBlock Text="局域网共享" FontSize="10.5" FontWeight="Bold" Foreground="#2CA57B"/>
+              </Border>
+            </StackPanel>
+            <TextBlock Text="同一 Wi-Fi 下电脑可直接访问手机共享目录（默认匿名只读）" Classes="muted" FontSize="12.5"/>
           </StackPanel>
 
           <Border Classes="card">
-            <StackPanel Spacing="12">
-              <TextBlock x:Name="FtpStateText" Text="FTP 未启动" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
-              <TextBox x:Name="FtpUserBox" PlaceholderText="用户名（留空匿名）"/>
-              <TextBox x:Name="FtpPassBox" PasswordChar="●" PlaceholderText="密码（留空免密）"/>
-              <CheckBox x:Name="FtpWritableBox" Content="允许写入与上传（默认只读）"/>
+            <StackPanel Spacing="14">
+              <Border Background="{DynamicResource SoftBrush}" CornerRadius="12" Padding="14,12">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="运行状态" Classes="eyebrow"/>
+                  <TextBlock x:Name="FtpStateText" Text="FTP 未启动" FontWeight="Bold" FontSize="14" FontFamily="monospace" TextWrapping="Wrap"/>
+                </StackPanel>
+              </Border>
+
+              <Grid ColumnDefinitions="*,10,*">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="用户名（留空匿名）" Classes="eyebrow"/>
+                  <TextBox x:Name="FtpUserBox" PlaceholderText="匿名"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="6">
+                  <TextBlock Text="密码（留空免密）" Classes="eyebrow"/>
+                  <TextBox x:Name="FtpPassBox" PasswordChar="●" PlaceholderText="免密"/>
+                </StackPanel>
+              </Grid>
+
+              <ToggleSwitch x:Name="FtpWritableBox" OnContent="允许电脑写入与上传" OffContent="仅只读访问（推荐）"/>
+
               <Grid ColumnDefinitions="*,10,*">
                 <Button x:Name="StartFtpButton" Classes="primary" Content="启动 FTP" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="StartFtp_Click"/>
-                <Button x:Name="StopFtpButton" Grid.Column="2" Classes="secondary" Content="停止 FTP" IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="StopFtp_Click"/>
+                <Button x:Name="StopFtpButton" Grid.Column="2" Classes="danger" Content="停止 FTP" IsEnabled="False" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="StopFtp_Click"/>
               </Grid>
             </StackPanel>
           </Border>
@@ -81,66 +139,102 @@
       </ScrollViewer>
 
       <!-- Tab 4: Settings -->
-      <ScrollViewer x:Name="TabSettings" IsVisible="False" Padding="16,20,16,16">
-        <StackPanel Spacing="14">
-          <TextBlock Text="设置" FontSize="24" FontWeight="Bold"/>
+      <ScrollViewer x:Name="TabSettings" IsVisible="False" Padding="18,44,18,18">
+        <StackPanel Spacing="16">
+          <TextBlock Text="设置" FontSize="26" FontWeight="Bold"/>
+
           <Border Classes="card">
-            <StackPanel Spacing="12">
-              <TextBlock Text="本机设备 ID" FontSize="12" FontWeight="SemiBold" Opacity="0.7"/>
-              <TextBlock x:Name="DeviceIdText" FontFamily="monospace" FontSize="15" FontWeight="Bold"/>
-              <TextBlock Text="界面主题" FontSize="12" FontWeight="SemiBold" Opacity="0.7" Margin="0,8,0,0"/>
-              <Grid ColumnDefinitions="*,8,*,8,*">
-                <Button Classes="secondary" Content="跟随系统" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ThemeSystem_Click"/>
-                <Button Grid.Column="2" Classes="secondary" Content="浅色" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ThemeLight_Click"/>
-                <Button Grid.Column="4" Classes="secondary" Content="深色" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ThemeDark_Click"/>
-              </Grid>
-              <TextBlock Text="Platform Tools Android · v0.3.20" Opacity="0.6" FontSize="12" Margin="0,8,0,0"/>
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="4">
+                <TextBlock Text="本机设备 ID" Classes="eyebrow"/>
+                <Border Background="{DynamicResource SoftBrush}" CornerRadius="10" Padding="12,10">
+                  <TextBlock x:Name="DeviceIdText" FontFamily="monospace" FontSize="15" FontWeight="Bold"/>
+                </Border>
+              </StackPanel>
+
+              <StackPanel Spacing="8">
+                <TextBlock Text="外观主题" Classes="eyebrow"/>
+                <Grid ColumnDefinitions="*,8,*,8,*">
+                  <Button Classes="secondary" Content="跟随系统" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ThemeSystem_Click"/>
+                  <Button Grid.Column="2" Classes="secondary" Content="浅色" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ThemeLight_Click"/>
+                  <Button Grid.Column="4" Classes="secondary" Content="深色" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ThemeDark_Click"/>
+                </Grid>
+              </StackPanel>
+
+              <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="0,12,0,0">
+                <TextBlock Text="Platform Tools Android · v0.3.20 · E2EE + P2P" Classes="muted" FontSize="12"/>
+              </Border>
             </StackPanel>
           </Border>
         </StackPanel>
       </ScrollViewer>
 
-      <!-- Bottom Navigation Bar -->
-      <Border Grid.Row="1" Padding="8,6" BorderThickness="0,1,0,0"
-              Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
-              BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}">
+      <!-- Floating Elevated Bottom Navigation Bar -->
+      <Border Grid.Row="1" Margin="12,0,12,14" Padding="6" CornerRadius="20"
+              Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+              BoxShadow="0 6 20 0 #1A111D32">
         <Grid ColumnDefinitions="*,*,*,*">
-          <Button x:Name="NavRemoteBtn" Classes="navtab active" Content="远程控制" Click="NavRemote_Click"/>
-          <Button x:Name="NavConnectBtn" Grid.Column="1" Classes="navtab" Content="连接服务" Click="NavConnect_Click"/>
-          <Button x:Name="NavFtpBtn" Grid.Column="2" Classes="navtab" Content="手机 FTP" Click="NavFtp_Click"/>
-          <Button x:Name="NavSettingsBtn" Grid.Column="3" Classes="navtab" Content="设置" Click="NavSettings_Click"/>
+          <Button x:Name="NavRemoteBtn" Classes="navtab active" Click="NavRemote_Click">
+            <StackPanel Spacing="3" HorizontalAlignment="Center">
+              <Path Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z"/>
+              <TextBlock Text="远程控制" FontSize="11" HorizontalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavConnectBtn" Grid.Column="1" Classes="navtab" Click="NavConnect_Click">
+            <StackPanel Spacing="3" HorizontalAlignment="Center">
+              <Path Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeLineCap="Round" Data="M10,13A5,5 0 0,0 17,13L20,10A5,5 0 0,0 13,3L11,5M14,11A5,5 0 0,0 7,11L4,14A5,5 0 0,0 11,21L13,19"/>
+              <TextBlock Text="连接服务" FontSize="11" HorizontalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavFtpBtn" Grid.Column="2" Classes="navtab" Click="NavFtp_Click">
+            <StackPanel Spacing="3" HorizontalAlignment="Center">
+              <Path Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M3,6 A2,2 0 0 1 5,4 H10 L12,6 H19 A2,2 0 0 1 21,8 V18 A2,2 0 0 1 19,20 H5 A2,2 0 0 1 3,18 Z"/>
+              <TextBlock Text="手机 FTP" FontSize="11" HorizontalAlignment="Center"/>
+            </StackPanel>
+          </Button>
+          <Button x:Name="NavSettingsBtn" Grid.Column="3" Classes="navtab" Click="NavSettings_Click">
+            <StackPanel Spacing="3" HorizontalAlignment="Center">
+              <Path Width="19" Height="19" Stretch="Uniform" HorizontalAlignment="Center" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Data="M12,8A4,4 0 1,0 12,16A4,4 0 1,0 12,8M4,12A8,8 0 0,1 4.3,9.8L2,8L4,4L6.7,5A8,8 0 0,1 10,3.2L10.5,0H13.5L14,3.2A8,8 0 0,1 17.3,5L20,4L22,8L19.7,9.8A8,8 0 0,1 19.7,14.2L22,16L20,20L17.3,19A8,8 0 0,1 14,20.8L13.5,24H10.5L10,20.8A8,8 0 0,1 6.7,19L4,20L2,16L4.3,14.2A8,8 0 0,1 4,12Z"/>
+              <TextBlock Text="设置" FontSize="11" HorizontalAlignment="Center"/>
+            </StackPanel>
+          </Button>
         </Grid>
       </Border>
     </Grid>
 
     <!-- Full-Screen Touch Remote Desktop Viewer Overlay -->
-    <Grid x:Name="RemoteViewerOverlay" IsVisible="False" Background="#090C10" RowDefinitions="Auto,*,Auto,Auto">
-      <!-- Top Telemetry & Mode Bar -->
-      <Border Background="#E6161B22" Padding="10,8" BorderBrush="#30363D" BorderThickness="0,0,0,1">
+    <Grid x:Name="RemoteViewerOverlay" IsVisible="False" Background="#090C10" RowDefinitions="Auto,Auto,*,Auto,Auto">
+      <!-- Top Telemetry & Mode Bar (safe area padded) -->
+      <Border Background="#EB161B22" Padding="12,38,12,10" BorderBrush="#30363D" BorderThickness="0,0,0,1">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBlock x:Name="ViewerTelemetryText" Text="已连接 · 等待画面" Foreground="#E6EDF3" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-            <Button x:Name="TouchControlToggleBtn" Classes="keypill" Content="仅查看" Click="ToggleControl_Click"/>
+            <Button x:Name="TouchControlToggleBtn" Classes="keypill active" Content="控制中" Click="ToggleControl_Click"/>
             <Button x:Name="TouchModeToggleBtn" Classes="keypill" Content="直触" Click="ToggleTouchMode_Click"/>
             <Button Classes="keypill" Background="#3B1A1E" Foreground="#F85149" Content="断开" Click="StopRemote_Click"/>
           </StackPanel>
         </Grid>
       </Border>
 
+      <!-- Host View-Only Lock Notice -->
+      <Border x:Name="HostLockedBanner" Grid.Row="1" IsVisible="False" Background="#3A2910" Padding="12,7">
+        <TextBlock Text="电脑端当前为「仅查看」模式，请在电脑端切换为「允许控制」即可操作" Foreground="#F5C065" FontSize="11.5" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+      </Border>
+
       <!-- Touch Canvas -->
-      <Image x:Name="RemoteCanvas" Grid.Row="1" Stretch="Uniform"
+      <Image x:Name="RemoteCanvas" Grid.Row="2" Stretch="Uniform"
              PointerPressed="Canvas_PointerPressed" PointerMoved="Canvas_PointerMoved" PointerReleased="Canvas_PointerReleased"/>
 
       <!-- Inline Soft-Keyboard Text Input Bar -->
-      <Border x:Name="ImeInputBar" Grid.Row="2" IsVisible="False" Background="#161B22" Padding="10,8" BorderBrush="#30363D" BorderThickness="0,1,0,0">
+      <Border x:Name="ImeInputBar" Grid.Row="3" IsVisible="False" Background="#161B22" Padding="10,8" BorderBrush="#30363D" BorderThickness="0,1,0,0">
         <Grid ColumnDefinitions="*,8,Auto">
           <TextBox x:Name="ImeTextBox" Foreground="#E6EDF3" Background="#0D1117" PlaceholderText="输入中文或英文后点击发送…"/>
-          <Button Grid.Column="2" Classes="primary" Content="发送文本" Click="SendImeText_Click"/>
+          <Button Grid.Column="2" Classes="primary" Content="发送" Click="SendImeText_Click"/>
         </Grid>
       </Border>
 
       <!-- Bottom Mobile Quick-Key Bar -->
-      <Border Grid.Row="3" Background="#E6161B22" Padding="8,6" BorderBrush="#30363D" BorderThickness="0,1,0,0">
+      <Border Grid.Row="4" Background="#EB161B22" Padding="10,8,10,14" BorderBrush="#30363D" BorderThickness="0,1,0,0">
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
           <StackPanel Orientation="Horizontal" Spacing="6">
             <Button Classes="keypill" Content="键盘" Click="ToggleIme_Click"/>
