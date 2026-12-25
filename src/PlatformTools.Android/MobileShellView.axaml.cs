@@ -369,10 +369,19 @@ public partial class MobileShellView : UserControl
     // --- Tab 3: Phone FTP ---
     private static string ResolveDefaultFtpDirectory()
     {
-        var extDir = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath;
-        var baseDir = !string.IsNullOrWhiteSpace(extDir) ? Path.Combine(extDir, "shared") : Path.Combine(AppPaths.Current.ConfigDirectory, "ftp-shared");
-        try { Directory.CreateDirectory(baseDir); } catch { }
-        return baseDir;
+        try
+        {
+            var extDir = global::Android.App.Application.Context.GetExternalFilesDir(null)?.AbsolutePath;
+            var baseDir = !string.IsNullOrWhiteSpace(extDir) ? Path.Combine(extDir, "shared") : Path.Combine(AppPaths.Current.ConfigDirectory, "ftp-shared");
+            Directory.CreateDirectory(baseDir);
+            return baseDir;
+        }
+        catch
+        {
+            var fallback = Path.Combine(AppPaths.Current.ConfigDirectory, "ftp-shared");
+            try { Directory.CreateDirectory(fallback); } catch { }
+            return fallback;
+        }
     }
 
     private async void ChooseFtpRoot_Click(object? s, RoutedEventArgs e)

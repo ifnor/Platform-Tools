@@ -78,14 +78,6 @@
                 <TextBox x:Name="PtlinkPasswordBox" PasswordChar="●" PlaceholderText="输入 .ptlink 密码"/>
               </StackPanel>
 
-              <StackPanel Spacing="6">
-                <TextBlock Text="共享目录" Classes="eyebrow"/>
-                <Grid ColumnDefinitions="*,8,Auto">
-                  <TextBox x:Name="FtpRootBox" FontFamily="monospace" FontSize="12.5" PlaceholderText="选择要共享的手机目录"/>
-                  <Button Grid.Column="2" Classes="secondary" Content="选择目录" Click="ChooseFtpRoot_Click"/>
-                </Grid>
-              </StackPanel>
-
               <Grid ColumnDefinitions="*,10,*">
                 <Button Classes="primary" Content="解析分享码" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ParseShare_Click"/>
                 <Button Grid.Column="2" Classes="secondary" Content="导入 .ptlink" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="ImportPtlink_Click"/>
@@ -144,14 +136,6 @@
               </Grid>
 
               <ToggleSwitch x:Name="FtpWritableBox" OnContent="允许电脑写入与上传" OffContent="仅只读访问（推荐）"/>
-
-              <StackPanel Spacing="6">
-                <TextBlock Text="共享目录" Classes="eyebrow"/>
-                <Grid ColumnDefinitions="*,8,Auto">
-                  <TextBox x:Name="FtpRootBox" FontFamily="monospace" FontSize="12.5" PlaceholderText="选择要共享的手机目录"/>
-                  <Button Grid.Column="2" Classes="secondary" Content="选择目录" Click="ChooseFtpRoot_Click"/>
-                </Grid>
-              </StackPanel>
 
               <Grid ColumnDefinitions="*,10,*">
                 <Button x:Name="StartFtpButton" Classes="primary" Content="启动 FTP" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="StartFtp_Click"/>
