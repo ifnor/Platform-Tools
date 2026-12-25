@@ -10,14 +10,26 @@ namespace PlatformTools.Tests;
 public sealed class LocalFtpTests
 {
     [Theory]
-    [InlineData("anonymous", 2121, 30000, 30009)]
     [InlineData("a\nb", 2121, 30000, 30009)]
+    [InlineData("user with spaces", 2121, 30000, 30009)]
     [InlineData("user", 21, 30000, 30009)]
     [InlineData("user", 30000, 30000, 30009)]
     [InlineData("user", 2121, 30000, 30100)]
     [InlineData("user", 2121, 30009, 30000)]
     public void InvalidAuthAndPortRangesAreRejected(string user, int port, int start, int end)
         => Assert.Throws<ArgumentException>(() => new LocalFtpOptions(Path.GetTempPath(), user, port, start, end).Validate());
+
+    [Fact]
+    public void EmptyOrAnonymousUserEnablesAnonymousMode()
+    {
+        var empty = new LocalFtpOptions(Path.GetTempPath(), "").Validate();
+        Assert.True(empty.IsAnonymous);
+        var anon = new LocalFtpOptions(Path.GetTempPath(), "anonymous").Validate();
+        Assert.True(anon.IsAnonymous);
+        var info = LocalFtpService.BuildStartInfo(empty, "", "rclone");
+        Assert.False(info.Environment.ContainsKey("RCLONE_USER"));
+        Assert.False(info.Environment.ContainsKey("RCLONE_PASS"));
+    }
 
     [Theory]
     [InlineData("")]

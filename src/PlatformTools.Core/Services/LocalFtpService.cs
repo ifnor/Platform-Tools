@@ -20,7 +20,8 @@ internal sealed class LocalFtpService : IAsyncDisposable
     public async Task StartAsync(LocalFtpOptions options, string password, RcloneDependency dependency, CancellationToken ct = default)
     {
         if (_process is not null) throw new InvalidOperationException("FTP already started.");
-        options = options.Validate(); LocalFtpOptions.ValidatePassword(password);
+        options = options.Validate();
+        LocalFtpOptions.ValidateOptionalPassword(password);
         SharedFileAccess.ValidateRoot(options.Root);
         if (LocalFtpOptions.ContainsPath(options.Root, dependency.DirectoryPath)) throw new ArgumentException("FTP 目录不能包含依赖/配置目录 / FTP root must not contain the dependency directory.");
         if (!await dependency.IsInstalledAsync(ct)) throw new InvalidOperationException("请先安装 FTP 依赖 / Install the FTP dependency first.");
@@ -58,7 +59,11 @@ internal sealed class LocalFtpService : IAsyncDisposable
         var info = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };
         // Ignore inherited rclone remotes, auth proxies, RC servers and credential-bearing settings.
         foreach (var key in info.Environment.Keys.Where(k => k.StartsWith("RCLONE_", StringComparison.OrdinalIgnoreCase) || k.StartsWith("CLOUDFLARE_", StringComparison.OrdinalIgnoreCase) || k == "PLATFORMTOOLS_FTP_PASSWORD").ToArray()) info.Environment.Remove(key);
-        info.Environment["RCLONE_USER"] = options.User; info.Environment["RCLONE_PASS"] = password;
+        if (!options.IsAnonymous)
+        {
+            info.Environment["RCLONE_USER"] = options.User;
+            if (!string.IsNullOrEmpty(password)) info.Environment["RCLONE_PASS"] = password;
+        }
         foreach (var argument in new[] { "serve", "ftp", ":local:" + options.Root, "--config", OperatingSystem.IsWindows() ? "NUL" : "/dev/null",
             // Pinned goftp dependency treats the upper bound as exclusive. Our API is inclusive.
             "--addr", "127.0.0.1:" + options.Port, "--public-ip", "127.0.0.1", "--passive-port", $"{options.PassiveStart}-{options.PassiveEnd + 1}",
@@ -73,7 +78,7 @@ internal sealed class LocalFtpService : IAsyncDisposable
         {
             // Keep startup diagnostics bounded and never expose a supplied credential.
             var next = _error + new string(buffer, 0, read);
-            next = next.Replace(password, "[redacted]", StringComparison.Ordinal);
+            if (!string.IsNullOrEmpty(password)) next = next.Replace(password, "[redacted]", StringComparison.Ordinal);
             _error = next.Length > 4000 ? next[^4000..] : next;
         }
     }

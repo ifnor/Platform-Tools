@@ -30,6 +30,7 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
     private int _activeConnections;
     private readonly ConcurrentDictionary<string, int> _accountConnections = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, FtpCredential> _credentials = new(StringComparer.OrdinalIgnoreCase);
+    private FtpCredential? _anonymousCredential;
 
     public bool IsRunning => _listener is not null;
     public int BoundPort { get; private set; }
@@ -41,17 +42,28 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
         if (_listener is not null) throw new InvalidOperationException("Managed FTP server is already running.");
         options = options.Validate();
 
-        var accounts = options.Accounts is { Length: > 0 }
-            ? options.Accounts
-            : [new FtpAccountOptions(options.User, options.Root, options.Writable, options.UploadQuotaMiB, options.MaxConnections)];
-
-        foreach (var account in accounts)
+        _anonymousCredential = null;
+        if (options.Accounts is not { Length: > 0 } && options.IsAnonymous)
         {
-            SharedFileAccess.ValidateRoot(account.Root);
-            if (!passwords.TryGetValue(account.User, out var pwd) || string.IsNullOrEmpty(pwd))
-                throw new ArgumentException($"Missing password for FTP account '{account.User}'.");
-            LocalFtpOptions.ValidatePassword(pwd);
-            _credentials[account.User] = new FtpCredential(account, Encoding.UTF8.GetBytes(pwd));
+            SharedFileAccess.ValidateRoot(options.Root);
+            _anonymousCredential = new FtpCredential(
+                new FtpAccountOptions("anonymous", options.Root, options.Writable, options.UploadQuotaMiB, options.MaxConnections),
+                []);
+        }
+        else
+        {
+            var accounts = options.Accounts is { Length: > 0 }
+                ? options.Accounts
+                : [new FtpAccountOptions(options.User, options.Root, options.Writable, options.UploadQuotaMiB, options.MaxConnections)];
+
+            foreach (var account in accounts)
+            {
+                SharedFileAccess.ValidateRoot(account.Root);
+                passwords.TryGetValue(account.User, out var pwd);
+                pwd ??= "";
+                LocalFtpOptions.ValidateOptionalPassword(pwd);
+                _credentials[account.User] = new FtpCredential(account, Encoding.UTF8.GetBytes(pwd));
+            }
         }
 
         X509Certificate2? cert = null;
@@ -204,12 +216,23 @@ internal sealed class ManagedFtpServer : IAsyncDisposable
 
                     case "USER":
                         pendingUser = arg;
-                        await writer.WriteLineAsync("331 Password required.");
+                        await writer.WriteLineAsync(_anonymousCredential is not null
+                            ? "331 Anonymous login ok, send password."
+                            : "331 Password required.");
                         break;
 
                     case "PASS":
-                        if (string.IsNullOrEmpty(pendingUser) || !_credentials.TryGetValue(pendingUser, out var cred) ||
-                            !CryptographicOperations.FixedTimeEquals(cred.PasswordUtf8, Encoding.UTF8.GetBytes(arg)))
+                        FtpCredential? cred = null;
+                        if (_anonymousCredential is not null)
+                        {
+                            cred = _anonymousCredential;
+                        }
+                        else if (!string.IsNullOrEmpty(pendingUser) && _credentials.TryGetValue(pendingUser, out var found) &&
+                            (found.PasswordUtf8.Length == 0 || CryptographicOperations.FixedTimeEquals(found.PasswordUtf8, Encoding.UTF8.GetBytes(arg))))
+                        {
+                            cred = found;
+                        }
+                        if (cred is null)
                         {
                             await writer.WriteLineAsync("530 Login incorrect.");
                             pendingUser = null;

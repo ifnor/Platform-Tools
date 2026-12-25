@@ -19,10 +19,16 @@ public sealed record LocalFtpOptions(string Root, string User, int Port = 2121,
     string CertificatePath = "", string PrivateKeyPath = "",
     FtpAccountOptions[]? Accounts = null)
 {
+    public bool IsAnonymous => string.IsNullOrWhiteSpace(User);
+
     public LocalFtpOptions Validate()
     {
         if (string.IsNullOrWhiteSpace(Root) || !Path.IsPathFullyQualified(Root)) throw new ArgumentException("FTP 目录必须是绝对路径 / FTP root must be an absolute path.");
-        ValidateUser(User);
+        var normalizedUser = (User ?? "").Trim();
+        if (normalizedUser.Equals("anonymous", StringComparison.OrdinalIgnoreCase))
+            normalizedUser = "";
+        if (normalizedUser.Length > 0)
+            ValidateUser(normalizedUser);
         if (Port is < 1024 or > 65535 || PassiveStart is < 1024 or > 65535 || PassiveEnd < PassiveStart || PassiveEnd > 65535 || PassiveEnd - PassiveStart > 99 || Port >= PassiveStart && Port <= PassiveEnd)
             throw new ArgumentException("控制/被动端口需在 1024–65535，范围最多 100 个且不能重叠 / Invalid or overlapping FTP port range.");
         if (MaxConnections is < 1 or > 256)
@@ -56,14 +62,14 @@ public sealed record LocalFtpOptions(string Root, string User, int Port = 2121,
                 return a with { Root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(a.Root)) };
             }).ToArray();
         }
-        return this with { Root = root, CertificatePath = cert, PrivateKeyPath = key, Accounts = accounts };
+        return this with { User = normalizedUser, Root = root, CertificatePath = cert, PrivateKeyPath = key, Accounts = accounts };
     }
 
     private static void ValidateUser(string user)
     {
-        if (user.Length is < 1 or > 64 || user.Equals("anonymous", StringComparison.OrdinalIgnoreCase) ||
+        if (user.Length is < 1 or > 64 ||
             user.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.')))
-            throw new ArgumentException("FTP 用户名限 1–64 位字母、数字、点、横线；不允许 anonymous / Invalid FTP username.");
+            throw new ArgumentException("FTP 用户名限 1–64 位字母、数字、点、横线（留空为匿名）/ Invalid FTP username.");
     }
 
     public static bool ContainsPath(string root, string path)
@@ -76,5 +82,12 @@ public sealed record LocalFtpOptions(string Root, string User, int Port = 2121,
     {
         if (password.Length is < 12 or > 256 || password.Any(char.IsControl))
             throw new ArgumentException("FTP 密码需为 12–256 个非控制字符 / FTP password must contain 12–256 non-control characters.");
+    }
+
+    public static void ValidateOptionalPassword(string? password)
+    {
+        if (string.IsNullOrEmpty(password)) return;
+        if (password.Length > 256 || password.Any(char.IsControl))
+            throw new ArgumentException("FTP 密码不能包含控制字符且不超过 256 位 / Invalid FTP password.");
     }
 }

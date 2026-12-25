@@ -23,8 +23,8 @@ public sealed class ManagedFtpServerTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(roDir, "readme.txt"), "hello-ro");
 
         var port = ClientConnectionService.SuggestAvailablePort();
-        var passiveStart = port + 100 <= 60000 ? port + 100 : 35000;
-        var options = new LocalFtpOptions(roDir, "alice", port, passiveStart, passiveStart + 5, Writable: false,
+        var passiveStart = ClientConnectionService.SuggestAvailablePort();
+        var options = new LocalFtpOptions(roDir, "alice", port, passiveStart, Math.Min(65535, passiveStart + 20), Writable: false,
             MaxConnections: 8, UploadQuotaMiB: 1,
             Accounts:
             [
@@ -121,8 +121,8 @@ public sealed class ManagedFtpServerTests : IDisposable
         await File.WriteAllTextAsync(keyPath, rsa.ExportPkcs8PrivateKeyPem());
 
         var port = ClientConnectionService.SuggestAvailablePort();
-        var passiveStart = port + 100 <= 60000 ? port + 100 : 35000;
-        var options = new LocalFtpOptions(ftpDir, "alice", port, passiveStart, passiveStart + 4, Writable: true,
+        var passiveStart = ClientConnectionService.SuggestAvailablePort();
+        var options = new LocalFtpOptions(ftpDir, "alice", port, passiveStart, Math.Min(65535, passiveStart + 20), Writable: true,
             EnableFtps: true, CertificatePath: certPath, PrivateKeyPath: keyPath);
 
         await using var server = new ManagedFtpServer();
@@ -187,6 +187,33 @@ public sealed class ManagedFtpServerTests : IDisposable
         var start = line.IndexOf("(|||", StringComparison.Ordinal);
         var end = line.IndexOf("|)", StringComparison.Ordinal);
         return int.Parse(line[(start + 4)..end]);
+    }
+
+    [Fact]
+    public async Task AnonymousFtp_EmptyUserAndPassword_AllowsLoginAndRead()
+    {
+        Directory.CreateDirectory(_root);
+        await File.WriteAllTextAsync(Path.Combine(_root, "hello.txt"), "anon-ok");
+
+        var port = ClientConnectionService.SuggestAvailablePort();
+        var passiveStart = ClientConnectionService.SuggestAvailablePort();
+        var options = new LocalFtpOptions(_root, "", port, passiveStart, Math.Min(65535, passiveStart + 10), Writable: false);
+
+        await using var server = new ManagedFtpServer();
+        await server.StartAsync(options, new Dictionary<string, string>());
+
+        using var tcp = new TcpClient();
+        await tcp.ConnectAsync(IPAddress.Loopback, port);
+        using var reader = new StreamReader(tcp.GetStream(), Encoding.UTF8, leaveOpen: true);
+        using var writer = new StreamWriter(tcp.GetStream(), new UTF8Encoding(false), leaveOpen: true) { NewLine = "\r\n", AutoFlush = true };
+
+        Assert.StartsWith("220", await reader.ReadLineAsync());
+        await writer.WriteLineAsync("USER anonymous");
+        Assert.StartsWith("331", await reader.ReadLineAsync());
+        await writer.WriteLineAsync("PASS");
+        Assert.StartsWith("230", await reader.ReadLineAsync());
+        await writer.WriteLineAsync("SIZE hello.txt");
+        Assert.StartsWith("213 7", await reader.ReadLineAsync());
     }
 
     public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true); }
