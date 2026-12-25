@@ -45,10 +45,25 @@ public partial class RemoteControlView : UserControl
         PermanentPairingBox.IsChecked = AppSettingsService.Current.Settings.PermanentPairingEnabled;
         if (PermanentPairingBox.IsChecked == true && !string.IsNullOrWhiteSpace(AppSettingsService.Current.Settings.PermanentPairingCode))
             HostPairingCodeBox.Text = AppSettingsService.Current.Settings.PermanentPairingCode;
-        PermanentPairingBox.IsCheckedChanged += (_, _) =>
+        PermanentPairingBox.IsCheckedChanged += async (_, _) =>
         {
-            AppSettingsService.Current.Settings.PermanentPairingEnabled = PermanentPairingBox.IsChecked == true;
+            var enabled = PermanentPairingBox.IsChecked == true;
+            AppSettingsService.Current.Settings.PermanentPairingEnabled = enabled;
+            if (enabled)
+            {
+                var code = ResolvePermanentPairingCode();
+                if (!string.IsNullOrEmpty(code))
+                {
+                    HostPairingCodeBox.Text = code;
+                    if (_client.Role == RemoteSessionRole.WaitingHost && !string.IsNullOrWhiteSpace(SignalingUrlBox.Text))
+                    {
+                        try { await _client.CreatePairingCodeAsync(SignalingUrlBox.Text.Trim(), permanent: true, preferredCode: code); }
+                        catch { }
+                    }
+                }
+            }
             AppSettingsService.Current.Save();
+            UpdateSessionUi();
         };
         LoadUnattendedSettings();
         UnattendedSwitch.IsCheckedChanged += (_, _) =>
@@ -187,7 +202,7 @@ public partial class RemoteControlView : UserControl
                 try
                 {
                     var permanent = PermanentPairingBox.IsChecked == true;
-                    var preferred = permanent ? AppSettingsService.Current.Settings.PermanentPairingCode : null;
+                    var preferred = permanent ? ResolvePermanentPairingCode() : null;
                     await _client.CreatePairingCodeAsync(SignalingUrlBox.Text.Trim(), permanent, preferred);
                 }
                 catch { }
@@ -271,6 +286,15 @@ public partial class RemoteControlView : UserControl
                 mode, 0, SignalTunnelBox.Text ?? "", SignalHostnameBox.Text ?? ""));
             SignalingUrlBox.Text = url;
             SessionStatusText.Text = "信令服务已开启，可生成配对码并分享信令地址。";
+            if (PermanentPairingBox.IsChecked == true && _client.Role == RemoteSessionRole.None)
+            {
+                var permanentCode = ResolvePermanentPairingCode();
+                if (!string.IsNullOrEmpty(permanentCode))
+                {
+                    try { await _client.CreatePairingCodeAsync(url, permanent: true, preferredCode: permanentCode); }
+                    catch { }
+                }
+            }
         }
         catch (Exception ex)
         {
@@ -301,11 +325,28 @@ public partial class RemoteControlView : UserControl
         try
         {
             var permanent = PermanentPairingBox.IsChecked == true;
-            var preferred = permanent ? AppSettingsService.Current.Settings.PermanentPairingCode : null;
+            var preferred = permanent ? ResolvePermanentPairingCode() : null;
             await _client.CreatePairingCodeAsync(SignalingUrlBox.Text ?? "", permanent, preferred);
         }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
     }
+
+    private string? ResolvePermanentPairingCode()
+    {
+        var saved = (AppSettingsService.Current.Settings.PermanentPairingCode ?? "").Trim().ToUpperInvariant();
+        if (IsValidPairingCode(saved)) return saved;
+        var current = (HostPairingCodeBox.Text ?? "").Trim().ToUpperInvariant();
+        if (IsValidPairingCode(current))
+        {
+            AppSettingsService.Current.Settings.PermanentPairingCode = current;
+            AppSettingsService.Current.Save();
+            return current;
+        }
+        return null;
+    }
+
+    private static bool IsValidPairingCode(string code) =>
+        code.Length is >= 6 and <= 16 && System.Linq.Enumerable.All(code, char.IsAsciiLetterOrDigit);
 
     private async void ConnectPeer_Click(object? sender, RoutedEventArgs e) => await ConnectPeerCoreAsync();
 
