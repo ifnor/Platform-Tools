@@ -14,8 +14,14 @@
     <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
     <AndroidUseAapt2>true</AndroidUseAapt2>
     <AndroidCreatePackagePerAbi>false</AndroidCreatePackagePerAbi>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
     <DefineConstants>$(DefineConstants);ANDROID</DefineConstants>
   </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="PlatformTools.Android" RootMode="All" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="12.1.2" />

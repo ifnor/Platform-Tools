@@ -12,7 +12,7 @@ namespace PlatformTools.Android;
 
 [Activity(
     Label = "Platform Tools",
-    Theme = "@android:style/Theme.DeviceDefault.NoActionBar",
+    Theme = "@style/Theme.AppCompat.DayNight.NoActionBar",
     MainLauncher = true,
     LaunchMode = LaunchMode.SingleTop,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode | ConfigChanges.KeyboardHidden)]

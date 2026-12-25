@@ -8,7 +8,12 @@ internal sealed class AppPaths
 {
     private static readonly Lazy<AppPaths> Default = new(() => new(
         string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME"))
-            ? AppContext.BaseDirectory : Environment.GetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME")!,
+#if ANDROID
+            ? Environment.GetFolderPath(Environment.SpecialFolder.Personal)
+#else
+            ? AppContext.BaseDirectory
+#endif
+            : Environment.GetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME")!,
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
     public static AppPaths Current => Default.Value;
@@ -25,8 +30,12 @@ internal sealed class AppPaths
         Directory.CreateDirectory(CredentialsDirectory);
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(ConfigDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            File.SetUnixFileMode(CredentialsDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            try
+            {
+                File.SetUnixFileMode(ConfigDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                File.SetUnixFileMode(CredentialsDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+            catch { }
         }
 
         var marker = Path.Combine(ConfigDirectory, ".migration-complete");
