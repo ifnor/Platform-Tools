@@ -7,10 +7,10 @@
 | 服务 | 当前能力 | 本轮之后仍需实现 |
 | --- | --- | --- |
 | HTTP / HTTPS | 本地服务启动/停止、可选静态目录、原生 TLS、GUI 与 CLI；已有 CF 发布链路 | 本地运行转公网发布时不重启监听；Linux/macOS 实机验证 |
-| FTP / FTPS | Windows/Linux 本机 FTP、固定 rclone 依赖按需安装与校验、GUI/CLI、独立账号/目录/读写权限与端口；x64 双平台传输实测 | FTPS 兼容性、局域网/P2P 多通道访问、多账号/连接数、升级管理与 ARM64 验收 |
-| SSH / SFTP | 已有 CF 映射；新增 Windows/Ubuntu/Debian 系统服务检测、安装计划、提权安装/启停、GUI 与 CLI | 干净系统安装及登录验收；主机密钥/登录策略管理和独立实例 |
-| 远程桌面 RDP | Windows 版本/端口/NLA/策略检测与连接开关；Ubuntu/Debian xrdp 安装计划和启停；GUI/CLI | Linux 桌面配置、账号权限管理、真实安装与交互登录验收 |
-| 自建 P2P 远程控制 | 尚未实现 | 自建信令、端点身份/配对、ICE 直连、中继、桌面采集/编码与输入控制 |
+| FTP / FTPS | 内置 ManagedFtpServer（显式 FTPS、匿名/免密、多账号、配额、连接数、原子上传）+ rclone 引擎、统一三段式服务端管理 GUI 与 CLI | ARM64 实机验收 |
+| SSH / SFTP | 已有 CF 映射；Windows/Ubuntu/Debian 系统服务检测、安装计划、提权安装/启停、GUI 与 CLI | 干净系统安装及登录验收 |
+| 远程桌面 RDP | Windows 版本/端口/NLA/策略检测与连接开关；Ubuntu/Debian xrdp 安装计划和启停；GUI/CLI | 真实安装与交互登录验收 |
+| 自建 P2P 远程控制 | 内置信令 + CF 暴露、DeviceIdentity + ECDH/AES-GCM E2EE、LAN/IPv6/STUN UDP 三级直连、二进制帧 + RTT 自适应、多屏、中文输入、剪贴板、文件传输、闪断续接、跨平台后端与托盘常驻 | 跨平台实机多网段综合验收 |
 
 下面的未勾选项是开发任务，不能当作已支持功能。原有“映射已有服务”和“本应用启动服务”必须分别验收。
 

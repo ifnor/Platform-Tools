@@ -61,13 +61,18 @@ The CLI provides `service --type ssh --action status|install|start|stop`. Mutati
 
 Select **Remote Desktop (RDP)** in the same manager, or use `service --type rdp`. Windows detection includes edition, port, connection policy and NLA; enabling requires NLA, while disabling denies new connections without logging off sessions. Existing firewall rules are preserved. Ubuntu/Debian can install xrdp and xorgxrdp on demand; desktop setup remains separate. See [RDP management and verification scope](docs/RDP_SERVER.md). Interactive desktop login remains to be verified.
 
-### Local FTP server
+### Local FTP / FTPS server
 
-Open **Publish → Server management → FTP…** to install a pinned, SHA256-verified rclone dependency, then configure an independent account, directory and passive ports. Read-only by default; writes, overwrites and deletion are opt-in. The server listens on `127.0.0.1` only. Passwords are not saved. Closing the manager keeps it running; app exit stops it.
+Open **Publish → Server management → Local FTP service** to run the built-in managed FTP / Explicit FTPS engine (supporting anonymous or passwordless login, folder picker, upload quotas, connection limits, atomic uploads, and `AUTH TLS + PBSZ 0 + PROT P`) or the pinned, SHA256-verified rclone engine. Read-only by default; writes, overwrites and deletion are opt-in. The server listens on `127.0.0.1` only, passwords are never saved, and the service continues running when the dialog closes until app exit. See [FTP management and validation](docs/FTP_SERVER.md).
 
-CLI: `ftp --action install --apply`, then `ftp --action start --root /srv/ftp --user alice`; supply the password through `PLATFORMTOOLS_FTP_PASSWORD`. FTP's extra data connections are not supported by a single CF TCP mapping. FTPS failed compatibility validation and is not exposed. See [FTP management and validation](docs/FTP_SERVER.md).
+### Self-hosted P2P remote control
 
-Self-hosted P2P remote control remains planned in [todo.md](todo.md).
+Open **Remote** to start an optional built-in WebSocket signaling server (local, Cloudflare temporary URL, or own domain) and pair devices via one-time pairing codes, share codes, or binary AES-256-GCM `.ptlink` files:
+
+- **End-to-end encryption (E2EE)**: Ephemeral ECDH P-256 signed by persistent `DeviceIdentity` + HKDF-SHA256 + AES-256-GCM for frames, input, clipboard, and file transfers.
+- **3-tier automatic transport**: LAN IPv4 / public IPv6 dual-stack direct TCP → RFC 5389 STUN public UDP hole punching → Cloudflare WSS binary relay fallback.
+- **Desktop features**: Dedicated fullscreen viewer window with collapsible HUD, adaptive JPEG quality with RTT backpressure & static-frame skip, multi-monitor switching, Unicode/IME text input, quick shortcuts (`Win+D`, `Alt+Tab`, Task Manager), opt-in clipboard sync, drag-and-drop E2EE file transfer, heartbeat keep-alive, and seamless `session_resume` on transient disconnects.
+- **System tray**: Minimizes to the system tray while tunnels, FTP, or remote sessions are active.
 
 ### Connecting SSH, RDP, SMB and TCP services
 

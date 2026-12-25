@@ -68,13 +68,18 @@ CLI 支持 `service --type ssh --action status|install|start|stop`。安装/启�
 
 在同一管理窗口选择 **远程桌面 RDP**，或使用 `service --type rdp`。Windows 检测版本、端口、连接策略和 NLA；启用时要求 NLA，停用仅禁止新连接，保留现有会话和防火墙配置。Ubuntu/Debian 支持按需安装 xrdp 与 xorgxrdp，桌面环境需另行配置。详情见 [RDP 服务管理](docs/RDP_SERVER.md)；真实桌面登录仍待验收。
 
-### 本地 FTP 服务
+### 本地 FTP / FTPS 服务
 
-进入 **发布服务 → 服务端管理 → FTP…**，按需安装经过固定 SHA256 校验的 rclone，配置独立账号、目录和被动端口后启动。默认只读，可显式允许写入、覆盖和删除。仅监听本机 `127.0.0.1`，密码不保存；关闭管理窗口后继续运行，退出应用会停止。
+进入 **发布服务 → 服务端管理 → 本地 FTP 服务**，可直接使用内置 FTP / 显式 FTPS 引擎（支持匿名或免密访问、目录选择、上传配额、连接数限制、原子上传与 `AUTH TLS + PBSZ 0 + PROT P`），或按需切换为 SHA256 校验的 rclone 引擎。默认只读，仅监听 `127.0.0.1`，密码不保存；关闭管理窗口后继续运行，退出应用自动停止。详情见 [FTP 服务管理](docs/FTP_SERVER.md)。
 
-CLI：`ftp --action install --apply` 安装依赖，`ftp --action start --root /srv/ftp --user alice` 启动；密码从 `PLATFORMTOOLS_FTP_PASSWORD` 环境变量读取。FTP 需要额外数据通道，当前不提供单端口 CF 发布。FTPS 尚未通过兼容性测试，未开放。详情见 [FTP 服务管理](docs/FTP_SERVER.md)。
+### 自建 P2P 远程控制
 
-自建 P2P 远程控制仍在[服务化待办](todo.md)中。
+进入 **远程控制**，可按需在本机一键开启内置信令服务（仅本地 / CF 临时域名 / CF 自有域名），通过一次性配对码、一键分享码或二进制 AES-256-GCM `.ptlink` 文件发起连接：
+
+- **端到端加密（E2EE）**：每会话临时 ECDH P-256 密钥由持久化 `DeviceIdentity` 签名防中间人，AES-256-GCM 加密画面帧、键鼠输入、剪贴板与文件传输。
+- **三级自动直连与兜底**：局域网 IPv4 / 公网 IPv6 双栈直连 → RFC 5389 STUN 公网 UDP 打洞直连 → CF WSS 二进制中继无缝回退。
+- **桌面控制体验**：独立全屏远程窗口与可折叠 HUD、RTT 背压自适应画质与静态帧跳过、多显示器切换、中文/Unicode 输入法透传、快捷组合键（`Win+D` / `Alt+Tab` / 任务管理器）、可选剪贴板加密同步、拖拽文件加密传输、心跳保活与闪断无感恢复会话（`session_resume`）。
+- **系统托盘后台常驻**：有隧道、FTP 或远程会话运行时关闭主窗口自动最小化到系统托盘，右键托盘可恢复窗口或一键停止并退出。
 
 ### 连接 SSH、RDP、SMB 和 TCP
 
