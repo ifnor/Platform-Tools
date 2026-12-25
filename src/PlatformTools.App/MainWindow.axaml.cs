@@ -19,6 +19,8 @@ public partial class MainWindow : Window
     private readonly SettingsView _settings = new();
     private bool _allowClose;
     private bool _confirmingClose;
+    private bool _forceExit;
+    private TrayIcon? _trayIcon;
 
     public MainWindow()
     {
@@ -41,10 +43,45 @@ public partial class MainWindow : Window
         RenderAccountState();
         Closed += (_, _) =>
         {
+            _trayIcon?.Dispose();
+            _trayIcon = null;
             CloudflareAccountService.Current.Changed -= AccountChanged;
             CloudflareAccountService.Current.Cancel();
         };
         Opened += async (_, _) => await CloudflareAccountService.Current.RefreshAsync();
+        InitializeTrayIcon();
+    }
+
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            var menu = new NativeMenu();
+            var showItem = new NativeMenuItem(LocalizationService.T("显示主窗口", "Show Platform Tools"));
+            showItem.Click += (_, _) => RestoreFromTray();
+            var exitItem = new NativeMenuItem(LocalizationService.T("退出并停止服务", "Stop services & exit"));
+            exitItem.Click += (_, _) => { _forceExit = true; RestoreFromTray(); Close(); };
+            menu.Items.Add(showItem);
+            menu.Items.Add(new NativeMenuItemSeparator());
+            menu.Items.Add(exitItem);
+
+            _trayIcon = new TrayIcon
+            {
+                Icon = Icon,
+                ToolTipText = "Platform Tools",
+                Menu = menu,
+                IsVisible = true
+            };
+            _trayIcon.Clicked += (_, _) => RestoreFromTray();
+        }
+        catch { _trayIcon = null; }
+    }
+
+    private void RestoreFromTray()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
     }
 
     private async void ConfirmClosing(object? sender, WindowClosingEventArgs e)
@@ -52,12 +89,22 @@ public partial class MainWindow : Window
         if (_allowClose) return;
         e.Cancel = true;
         if (_confirmingClose) return;
+        var hasActive = PublishedServiceManager.Current.HasActive || _connect.HasActive || LocalFtpManager.Current.HasActive || _remote.HasActive;
+        if (hasActive && _trayIcon is not null && !_forceExit)
+        {
+            Hide();
+            return;
+        }
         _confirmingClose = true;
         try
         {
-            if ((PublishedServiceManager.Current.HasActive || _connect.HasActive || LocalFtpManager.Current.HasActive || _remote.HasActive) && !await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("退出程序", "Exit application"),
+            if (hasActive && !await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("退出程序", "Exit application"),
                 LocalizationService.T("仍有发布服务或客户端连接正在运行。退出会停止这些连接，是否继续？", "Published services or client connections are active. Exiting will stop them. Continue?"),
-                LocalizationService.T("退出并停止", "Stop and exit"))) return;
+                LocalizationService.T("退出并停止", "Stop and exit")))
+            {
+                _forceExit = false;
+                return;
+            }
             IsEnabled = false;
             await _publish.StopAllAsync();
             await _connect.StopAllAsync();
@@ -68,6 +115,7 @@ public partial class MainWindow : Window
         }
         catch (System.Exception ex)
         {
+            _forceExit = false;
             PublishedServiceManager.Current.CancelShutdown();
             IsEnabled = true;
             await Controls.ServiceDialogs.ConfirmAsync(this, LocalizationService.T("停止失败", "Could not stop services"), ex.Message, LocalizationService.T("确定", "OK"));
@@ -123,6 +171,7 @@ public partial class MainWindow : Window
 
     public async System.Threading.Tasks.Task OpenShareFileAsync(string path)
     {
+        RestoreFromTray();
         Navigate(_connect, ConnectButton);
         await _connect.LoadProfileFileAsync(path);
     }
