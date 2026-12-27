@@ -68,10 +68,17 @@ public partial class MobileShellView : UserControl
         AppVersionText.Text = $"Platform Tools Android · v{AndroidAppUpdater.CurrentVersion} · E2EE + P2P";
         FtpRootBox.Text = ResolveDefaultFtpDirectory();
         LoadMobileRemoteSettings();
+        SignalingUrlBox.TextChanged += (_, _) => UpdateNodeSummary();
+        UpdateNodeSummary();
         AttachedToVisualTree += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets)
+            {
                 insets.DisplayEdgeToEdgePreference = true;
+                insets.SystemBarColor = Colors.Transparent;
+                ApplySafeAreaInsets(insets.SafeAreaPadding);
+                insets.SafeAreaChanged += (_, e) => ApplySafeAreaInsets(e.SafeAreaPadding);
+            }
         };
 
         _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -163,6 +170,23 @@ public partial class MobileShellView : UserControl
         });
 
         MainActivity.PtlinkBytesReceived += (_, bytes) => LoadPtlinkBytes(bytes);
+    }
+
+    private void ApplySafeAreaInsets(Thickness safeArea)
+    {
+        var top = Math.Max(36, safeArea.Top + 10);
+        var bottomDock = Math.Max(14, safeArea.Bottom + 8);
+        var scrollBottom = bottomDock + 86;
+        foreach (var sv in new[] { TabRemote, TabConnect, TabFtp, TabSettings })
+            sv.Padding = new Thickness(18, top, 18, scrollBottom);
+        BottomNavDock.Margin = new Thickness(18, 0, 18, bottomDock);
+        SnackbarBanner.Margin = new Thickness(18, 0, 18, bottomDock + 74);
+    }
+
+    private void UpdateNodeSummary()
+    {
+        var url = (SignalingUrlBox.Text ?? "").Trim();
+        NodeSummaryText.Text = string.IsNullOrWhiteSpace(url) ? "点击配置信令服务地址" : url;
     }
 
     private void SelectTab(Control activeTab, Button activeBtn)
