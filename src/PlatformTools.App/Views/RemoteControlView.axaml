@@ -112,16 +112,16 @@
       </Grid>
 
       <!-- Compact Signaling & Tunnel Bar -->
-      <Border Classes="surface" Padding="18,14">
-        <StackPanel Spacing="12">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-            <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
-              <Border Width="32" Height="32" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}">
-                <Path Width="16" Height="16" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z" Stroke="#1677FF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
+      <Border Classes="surface" Padding="20,16">
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Border Width="36" Height="36" CornerRadius="10" Background="{DynamicResource AccentSoftBrush}">
+                <Path Width="17" Height="17" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z" Stroke="#1677FF" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
               </Border>
-              <StackPanel Spacing="1" VerticalAlignment="Center">
+              <StackPanel Spacing="2" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBlock Text="信令服务" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                  <TextBlock Text="信令服务" FontWeight="Bold" FontSize="15" VerticalAlignment="Center"/>
                   <Border Background="{DynamicResource SoftBrush}" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="5">
                       <Ellipse x:Name="HostStatusDot" Width="6" Height="6" Fill="#8396B0" VerticalAlignment="Center"/>
@@ -129,51 +129,62 @@
                     </StackPanel>
                   </Border>
                 </StackPanel>
-                <TextBlock x:Name="HostUrlText" Text="CF 仅作 WSS 握手入口，启动后自动填入地址" Classes="muted" FontSize="11.5" TextTrimming="CharacterEllipsis" MaxWidth="360"/>
+                <TextBlock x:Name="HostUrlText" Text="CF 仅作 WSS 握手入口，启动后自动填入地址" Classes="muted" FontSize="11.5" TextTrimming="CharacterEllipsis" MaxWidth="420"/>
               </StackPanel>
             </StackPanel>
 
-            <ComboBox x:Name="ExposureModeBox" Grid.Column="1" SelectedIndex="1" HorizontalAlignment="Right" MinWidth="220" VerticalAlignment="Center">
-              <ComboBoxItem Content="仅本地 (127.0.0.1)"/>
-              <ComboBoxItem Content="CF 临时域名（无需登录）"/>
-              <ComboBoxItem Content="CF 自有域名（需已登录 CF）"/>
-              <ComboBoxItem Content="自建独立服务器 (PlatformTools.Server)"/>
-            </ComboBox>
-
-            <StackPanel x:Name="LocalHostButtonsPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <Button x:Name="StartHostButton" Classes="primary" Content="开启信令服务" Click="StartHost_Click"/>
-              <Button x:Name="StopHostButton" Classes="secondary" Content="关闭信令服务" Click="StopHost_Click" IsEnabled="False"/>
-              <Button x:Name="CopyHostUrlButton" Classes="quiet" Content="复制地址" Click="CopyHostUrl_Click" IsEnabled="False"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <ComboBox x:Name="ExposureModeBox" SelectedIndex="1" MinWidth="230" VerticalAlignment="Center">
+                <ComboBoxItem Content="仅本地 (127.0.0.1)"/>
+                <ComboBoxItem Content="CF 临时域名（无需登录）"/>
+                <ComboBoxItem Content="CF 自有域名（需已登录 CF）"/>
+                <ComboBoxItem Content="自建独立服务器 (PlatformTools.Server)"/>
+              </ComboBox>
+              <StackPanel x:Name="LocalHostButtonsPanel" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Button x:Name="StartHostButton" Classes="primary" Content="开启信令服务" Click="StartHost_Click"/>
+                <Button x:Name="StopHostButton" Classes="secondary" Content="关闭信令服务" Click="StopHost_Click" IsEnabled="False"/>
+                <Button x:Name="CopyHostUrlButton" Classes="quiet" Content="复制地址" Click="CopyHostUrl_Click" IsEnabled="False"/>
+              </StackPanel>
             </StackPanel>
           </Grid>
 
-          <Grid x:Name="NamedTunnelPanel" ColumnDefinitions="*,12,*" IsVisible="False">
-            <StackPanel Spacing="4">
-              <TextBlock Text="隧道名称" Classes="eyebrow"/>
-              <TextBox x:Name="SignalTunnelBox" PlaceholderText="例如 remote-signal"/>
-            </StackPanel>
-            <StackPanel Grid.Column="2" Spacing="4">
-              <TextBlock Text="完整公网域名" Classes="eyebrow"/>
-              <TextBox x:Name="SignalHostnameBox" PlaceholderText="例如 signal.example.com"/>
-            </StackPanel>
-          </Grid>
+          <Border Background="{DynamicResource SoftBrush}" CornerRadius="12" Padding="14,12">
+            <StackPanel Spacing="10">
+              <Grid x:Name="NamedTunnelPanel" ColumnDefinitions="*,12,*" IsVisible="False">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="隧道名称" Classes="eyebrow"/>
+                  <TextBox x:Name="SignalTunnelBox" PlaceholderText="例如 remote-signal"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="4">
+                  <TextBlock Text="完整公网域名" Classes="eyebrow"/>
+                  <TextBox x:Name="SignalHostnameBox" PlaceholderText="例如 signal.example.com"/>
+                </StackPanel>
+              </Grid>
 
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-            <TextBlock Text="信令服务地址" Classes="eyebrow" VerticalAlignment="Center"/>
-            <TextBox x:Name="SignalingUrlBox" Grid.Column="1" Text="ws://127.0.0.1:9090/ws"
-                     FontFamily="Consolas, Menlo, monospace" FontSize="12.5" Padding="10,7"
-                     PlaceholderText="ws://你的服务器:9090/ws 或 wss://..."/>
-            <StackPanel x:Name="SelfHostedActionsPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" IsVisible="False">
-              <Button x:Name="TestSelfHostedButton" Classes="secondary" Content="测试连接" Click="TestSelfHosted_Click"/>
-              <Button x:Name="SaveSelfHostedButton" Classes="primary" Content="保存" Click="SaveSelfHosted_Click"/>
-            </StackPanel>
-          </Grid>
+              <StackPanel Spacing="5">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="信令服务地址" Classes="eyebrow" VerticalAlignment="Center"/>
+                  <Button x:Name="ToggleStunRowButton" Grid.Column="1" Classes="quiet" Padding="6,2" FontSize="11.5"
+                          Content="▸ 高级：自定义 STUN" IsVisible="False" Click="ToggleStunRow_Click"/>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox x:Name="SignalingUrlBox" Text="ws://127.0.0.1:9090/ws"
+                           FontFamily="Consolas, Menlo, monospace" FontSize="12.5" Padding="11,8"
+                           PlaceholderText="ws://你的服务器:9090/ws 或 wss://..."/>
+                  <StackPanel x:Name="SelfHostedActionsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6" IsVisible="False">
+                    <Button x:Name="TestSelfHostedButton" Classes="secondary" Content="测试连接" Click="TestSelfHosted_Click"/>
+                    <Button x:Name="SaveSelfHostedButton" Classes="primary" Content="保存" Click="SaveSelfHosted_Click"/>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
 
-          <Grid x:Name="SelfHostedPanel" ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="False">
-            <TextBlock Text="自定义 STUN" Classes="eyebrow" VerticalAlignment="Center"/>
-            <TextBox x:Name="CustomStunBox" Grid.Column="1" FontFamily="Consolas, Menlo, monospace" FontSize="12" Padding="10,6"
-                     PlaceholderText="可选 · 留空自动优先使用服务器 3478 端口（例：1.2.3.4:3478）"/>
-          </Grid>
+              <StackPanel x:Name="SelfHostedPanel" Spacing="5" IsVisible="False">
+                <TextBlock Text="自定义 STUN 地址（可选，留空默认自动优先使用服务器 3478 端口）" Classes="eyebrow"/>
+                <TextBox x:Name="CustomStunBox" FontFamily="Consolas, Menlo, monospace" FontSize="12.5" Padding="11,8"
+                         PlaceholderText="例如 1.2.3.4:3478 或 relay.example.com:3478"/>
+              </StackPanel>
+            </StackPanel>
+          </Border>
         </StackPanel>
       </Border>
 

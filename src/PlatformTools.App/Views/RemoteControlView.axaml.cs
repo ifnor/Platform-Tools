@@ -297,10 +297,21 @@ public partial class RemoteControlView : UserControl
     private void ApplyExposureModeUi(bool persist)
     {
         var idx = ExposureModeBox.SelectedIndex;
+        var isSelfHosted = idx == 3;
         NamedTunnelPanel.IsVisible = idx == 2;
-        SelfHostedPanel.IsVisible = idx == 3;
-        SelfHostedActionsPanel.IsVisible = idx == 3;
-        LocalHostButtonsPanel.IsVisible = idx != 3;
+        ToggleStunRowButton.IsVisible = isSelfHosted;
+        SelfHostedActionsPanel.IsVisible = isSelfHosted;
+        LocalHostButtonsPanel.IsVisible = !isSelfHosted;
+        if (!isSelfHosted)
+        {
+            SelfHostedPanel.IsVisible = false;
+            ToggleStunRowButton.Content = "▸ 高级：自定义 STUN";
+        }
+        else if (!string.IsNullOrWhiteSpace(CustomStunBox.Text))
+        {
+            SelfHostedPanel.IsVisible = true;
+            ToggleStunRowButton.Content = "▾ 收起：自定义 STUN";
+        }
         if (idx == 3 && !string.IsNullOrWhiteSpace(AppSettingsService.Current.Settings.CustomSignalingUrl))
             SignalingUrlBox.Text = AppSettingsService.Current.Settings.CustomSignalingUrl;
         if (persist)
@@ -309,6 +320,12 @@ public partial class RemoteControlView : UserControl
             AppSettingsService.Current.Save();
         }
         UpdateHostUi();
+    }
+
+    private void ToggleStunRow_Click(object? sender, RoutedEventArgs e)
+    {
+        SelfHostedPanel.IsVisible = !SelfHostedPanel.IsVisible;
+        ToggleStunRowButton.Content = SelfHostedPanel.IsVisible ? "▾ 收起：自定义 STUN" : "▸ 高级：自定义 STUN";
     }
 
     private async void TestSelfHosted_Click(object? sender, RoutedEventArgs e)
