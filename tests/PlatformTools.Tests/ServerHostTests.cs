@@ -104,4 +104,72 @@ public sealed class ServerHostTests
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public async Task ServerRuntimeManager_ServesWebUi_AndHotReloadsConfigFromApi()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "pt-srv-ui-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var cfgPath = Path.Combine(root, "server-config.json");
+            var initial = new ServerConfig
+            {
+                BindAddress = "127.0.0.1",
+                Port = 0, // Let Kestrel pick an ephemeral port
+                EnableStun = false,
+                StunPort = 0,
+                AccessToken = "",
+                EnableWebUi = true
+            };
+            // Bind to an available port via loopback so Port matches actual listener
+            var probe = new TcpListener(IPAddress.Loopback, 0);
+            probe.Start();
+            initial.Port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            probe.Stop();
+
+            await using var runtime = new ServerRuntimeManager(initial, cfgPath, "0.3.21");
+            await runtime.StartAsync();
+
+            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{runtime.BoundPort}") };
+
+            // 1. Dashboard HTML is served at /
+            var html = await http.GetStringAsync("/");
+            Assert.Contains("PlatformTools.Server", html);
+            Assert.Contains("saveConfig", html);
+
+            // 2. Status API works when open
+            var statusRes = await http.GetAsync("/api/status");
+            Assert.Equal(HttpStatusCode.OK, statusRes.StatusCode);
+
+            // 3. Hot-update AccessToken & PublicHost via POST /api/config
+            var updated = runtime.CurrentConfig;
+            updated.AccessToken = "ui-token-xyz";
+            updated.PublicHost = "relay.example.com";
+            updated.UseTlsForShareUrl = true;
+            var json = System.Text.Json.JsonSerializer.Serialize(updated);
+            var postRes = await http.PostAsync("/api/config", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+            Assert.Equal(HttpStatusCode.OK, postRes.StatusCode);
+
+            // 4. Persisted on disk & immediately enforced on /api/status
+            Assert.True(File.Exists(cfgPath));
+            var persisted = ServerConfig.Load(cfgPath);
+            Assert.Equal("ui-token-xyz", persisted.AccessToken);
+            Assert.Equal("relay.example.com", persisted.PublicHost);
+
+            var unauth = await http.GetAsync("/api/status");
+            Assert.Equal(HttpStatusCode.Unauthorized, unauth.StatusCode);
+
+            using var authedReq = new HttpRequestMessage(HttpMethod.Get, "/api/status");
+            authedReq.Headers.Add("X-PlatformTools-Token", "ui-token-xyz");
+            var authedRes = await http.SendAsync(authedReq);
+            Assert.Equal(HttpStatusCode.OK, authedRes.StatusCode);
+            var body = await authedRes.Content.ReadAsStringAsync();
+            Assert.Contains("wss://relay.example.com/ws?token=ui-token-xyz", body);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, true);
+        }
+    }
 }

@@ -17,6 +17,16 @@ using Microsoft.Extensions.Logging;
 
 namespace PlatformTools.Core.RemoteControl;
 
+public sealed record SignalingDeviceSnapshot(string DeviceId, DateTimeOffset LastHeartbeatUtc);
+public sealed record SignalingSessionSnapshot(string SessionId, string HostDeviceId, string ControllerDeviceId, bool Authorized, DateTimeOffset ExpiresAtUtc, long RelayedBytes);
+public sealed record SignalingServerSnapshot(
+    int DeviceCount,
+    int ActiveSessionCount,
+    int PairingCodeCount,
+    long TotalRelayedBytes,
+    SignalingDeviceSnapshot[] Devices,
+    SignalingSessionSnapshot[] Sessions);
+
 /// <summary>
 /// Self-hosted WebSocket signaling server for P2P remote control.
 /// Enforces device identity signature verification, short-lived one-time pairing codes with rate limiting,
@@ -24,7 +34,8 @@ namespace PlatformTools.Core.RemoteControl;
 /// </summary>
 public sealed class RemoteSignalingServer : IAsyncDisposable
 {
-    private readonly string? _accessToken;
+    private string? _accessToken;
+    private long _totalRelayedBytes;
     private WebApplication? _app;
     private readonly ConcurrentDictionary<string, RegisteredDevice> _devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, PairingTicket> _pairings = new(StringComparer.Ordinal);
@@ -33,13 +44,51 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
 
     public RemoteSignalingServer(string? accessToken = null)
     {
-        _accessToken = string.IsNullOrWhiteSpace(accessToken) ? null : accessToken.Trim();
+        SetAccessToken(accessToken);
     }
+
+    public void SetAccessToken(string? accessToken) =>
+        Volatile.Write(ref _accessToken, string.IsNullOrWhiteSpace(accessToken) ? null : accessToken.Trim());
 
     public int BoundPort { get; private set; }
     public int DeviceCount => _devices.Count;
     public int SessionCount => _sessions.Count;
+    public long TotalRelayedBytes => Interlocked.Read(ref _totalRelayedBytes);
     public Uri WebSocketUri => new($"ws://127.0.0.1:{BoundPort}/ws");
+
+    public SignalingServerSnapshot GetSnapshot()
+    {
+        CleanupExpired();
+        var devices = _devices.Values
+            .Select(d => new SignalingDeviceSnapshot(d.DeviceId, d.LastHeartbeat))
+            .OrderByDescending(d => d.LastHeartbeatUtc)
+            .ToArray();
+        var sessions = _sessions.Values
+            .Where(s => !s.Revoked)
+            .Select(s => new SignalingSessionSnapshot(s.SessionId, s.HostDeviceId, s.ControllerDeviceId, s.Authorized, s.ExpiresAt, Interlocked.Read(ref s.RelayedBytes)))
+            .ToArray();
+        return new SignalingServerSnapshot(devices.Length, sessions.Length, _pairings.Count, TotalRelayedBytes, devices, sessions);
+    }
+
+    public async Task<bool> RevokeSessionAsync(string sessionId, string reason = "管理员已断开此会话。")
+    {
+        if (!_sessions.TryGetValue(sessionId, out var session) || session.Revoked)
+            return false;
+        session.Revoked = true;
+        session.Authorized = false;
+        foreach (var peerId in new[] { session.HostDeviceId, session.ControllerDeviceId })
+        {
+            if (_devices.TryGetValue(peerId, out var peer) && peer.Socket.State == WebSocketState.Open)
+            {
+                try
+                {
+                    await SendAsync(peer, new SignalingMessage { Type = "session_revoked", SessionId = sessionId, Reason = reason }, CancellationToken.None);
+                }
+                catch { }
+            }
+        }
+        return true;
+    }
 
     private sealed record RegisteredDevice(string DeviceId, string PublicKey, WebSocket Socket, SemaphoreSlim SendGate)
     {
@@ -60,6 +109,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         public bool Revoked { get; set; }
         public string? ResumeToken { get; set; }
         public int CandidateCount;
+        public long RelayedBytes;
     }
 
     private sealed class FailedAttemptTracker
@@ -68,7 +118,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         public DateTimeOffset WindowStart = DateTimeOffset.UtcNow;
     }
 
-    public async Task StartAsync(IPAddress bindAddress, int port = 0, CancellationToken ct = default)
+    public async Task StartAsync(IPAddress bindAddress, int port = 0, CancellationToken ct = default, int maxConnections = 512, Action<WebApplication>? configureApp = null)
     {
         if (_app is not null) throw new InvalidOperationException("Signaling server is already running.");
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [], ContentRootPath = AppContext.BaseDirectory });
@@ -77,13 +127,14 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         builder.WebHost.UseKestrel(options =>
         {
             options.Listen(bindAddress, port);
-            options.Limits.MaxConcurrentConnections = 512;
+            options.Limits.MaxConcurrentConnections = Math.Clamp(maxConnections, 16, 10000);
         });
 
         var app = builder.Build();
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(10) });
         app.Map("/ws", HandleWebSocketAsync);
         app.MapGet("/healthz", () => Results.Ok(new { status = "ok", devices = _devices.Count, sessions = _sessions.Count }));
+        configureApp?.Invoke(app);
         await app.StartAsync(ct);
 
         var addresses = app.Urls.FirstOrDefault();
@@ -99,12 +150,13 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             context.Response.StatusCode = 400;
             return;
         }
-        if (_accessToken is not null)
+        var expectedToken = Volatile.Read(ref _accessToken);
+        if (expectedToken is not null)
         {
             var provided = context.Request.Query["token"].FirstOrDefault()
                 ?? context.Request.Headers["X-PlatformTools-Token"].FirstOrDefault()
                 ?? "";
-            var expectedBytes = Encoding.UTF8.GetBytes(_accessToken);
+            var expectedBytes = Encoding.UTF8.GetBytes(expectedToken);
             var providedBytes = Encoding.UTF8.GetBytes(provided);
             if (expectedBytes.Length != providedBytes.Length ||
                 !CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
@@ -464,7 +516,11 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         try
         {
             if (peer.Socket.State == WebSocketState.Open)
+            {
                 await peer.Socket.SendAsync(frameBytes, WebSocketMessageType.Binary, true, ct);
+                Interlocked.Add(ref _totalRelayedBytes, frameBytes.Length);
+                Interlocked.Add(ref session.RelayedBytes, frameBytes.Length);
+            }
         }
         finally { peer.SendGate.Release(); }
     }

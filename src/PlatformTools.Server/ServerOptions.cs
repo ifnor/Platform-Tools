@@ -9,7 +9,14 @@ internal sealed record ServerOptions(
     bool EnableStun,
     string? AccessToken,
     bool ShowHelp,
-    bool ShowVersion)
+    bool ShowVersion,
+    string? ConfigPath = null,
+    bool EnableWebUi = true,
+    bool HasBindOverride = false,
+    bool HasPortOverride = false,
+    bool HasStunOverride = false,
+    bool HasTokenOverride = false,
+    bool HasWebUiOverride = false)
 {
     public const int DefaultPort = 9090;
     public const int DefaultStunPort = 3478;
@@ -18,16 +25,30 @@ internal sealed record ServerOptions(
     {
         getEnv ??= Environment.GetEnvironmentVariable;
         var bindAddress = IPAddress.Any;
-        var port = ParsePortOrDefault(getEnv("PT_SERVER_PORT"), DefaultPort);
-        var stunPort = ParsePortOrDefault(getEnv("PT_STUN_PORT"), DefaultStunPort);
-        var enableStun = stunPort > 0;
-        var token = NormalizeToken(getEnv("PT_SERVER_TOKEN"));
+        var hasBind = false;
+        var port = DefaultPort;
+        var hasPort = false;
+        var stunPort = DefaultStunPort;
+        var enableStun = true;
+        var hasStun = false;
+        string? token = null;
+        var hasToken = false;
+        var enableWebUi = true;
+        var hasWebUi = false;
         var showHelp = false;
         var showVersion = false;
+        var configPath = NormalizeToken(getEnv("PT_SERVER_CONFIG"));
 
         var envHost = getEnv("PT_SERVER_HOST");
-        if (!string.IsNullOrWhiteSpace(envHost))
-            bindAddress = ParseAddress(envHost);
+        if (!string.IsNullOrWhiteSpace(envHost)) { bindAddress = ParseAddress(envHost); hasBind = true; }
+        var envPort = getEnv("PT_SERVER_PORT");
+        if (!string.IsNullOrWhiteSpace(envPort) && int.TryParse(envPort.Trim(), out var ep) && ep is >= 1 and <= 65535)
+        { port = ep; hasPort = true; }
+        var envStun = getEnv("PT_STUN_PORT");
+        if (!string.IsNullOrWhiteSpace(envStun) && int.TryParse(envStun.Trim(), out var es) && es is >= 0 and <= 65535)
+        { stunPort = es; enableStun = es > 0; hasStun = true; }
+        var envToken = getEnv("PT_SERVER_TOKEN");
+        if (envToken is not null) { token = NormalizeToken(envToken); hasToken = true; }
 
         for (var i = 0; i < args.Length; i++)
         {
@@ -45,11 +66,23 @@ internal sealed record ServerOptions(
                 case "--no-stun":
                     enableStun = false;
                     stunPort = 0;
+                    hasStun = true;
                     break;
+                case "--no-ui":
+                    enableWebUi = false;
+                    hasWebUi = true;
+                    break;
+                case "--config":
+                {
+                    configPath = NormalizeToken(RequireValue(args, ref i, arg));
+                    break;
+                }
                 case "--listen":
                 {
                     var value = RequireValue(args, ref i, arg);
                     (bindAddress, port) = ParseListenEndpoint(value);
+                    hasBind = true;
+                    hasPort = true;
                     break;
                 }
                 case "--host":
@@ -57,6 +90,7 @@ internal sealed record ServerOptions(
                 {
                     var value = RequireValue(args, ref i, arg);
                     bindAddress = ParseAddress(value);
+                    hasBind = true;
                     break;
                 }
                 case "--port":
@@ -64,6 +98,7 @@ internal sealed record ServerOptions(
                 {
                     var value = RequireValue(args, ref i, arg);
                     port = ParsePort(value, arg);
+                    hasPort = true;
                     break;
                 }
                 case "--stun-port":
@@ -73,12 +108,14 @@ internal sealed record ServerOptions(
                         throw new ArgumentException($"Invalid {arg}: '{value}'. Expected 0 (disabled) or 1-65535.");
                     stunPort = parsed;
                     enableStun = parsed > 0;
+                    hasStun = true;
                     break;
                 }
                 case "--token":
                 {
                     var value = RequireValue(args, ref i, arg);
                     token = NormalizeToken(value);
+                    hasToken = true;
                     break;
                 }
                 default:
@@ -86,7 +123,21 @@ internal sealed record ServerOptions(
             }
         }
 
-        return new ServerOptions(bindAddress, port, stunPort, enableStun, token, showHelp, showVersion);
+        return new ServerOptions(
+            bindAddress, port, stunPort, enableStun, token, showHelp, showVersion,
+            configPath, enableWebUi, hasBind, hasPort, hasStun, hasToken, hasWebUi);
+    }
+
+    public ServerConfig MergeInto(ServerConfig baseConfig)
+    {
+        var merged = baseConfig.Clone();
+        if (HasBindOverride) merged.BindAddress = BindAddress.ToString();
+        if (HasPortOverride) merged.Port = Port;
+        if (HasStunOverride) { merged.EnableStun = EnableStun; merged.StunPort = StunPort; }
+        if (HasTokenOverride) merged.AccessToken = AccessToken ?? "";
+        if (HasWebUiOverride) merged.EnableWebUi = EnableWebUi;
+        merged.Normalize();
+        return merged;
     }
 
     private static string RequireValue(string[] args, ref int index, string option)
@@ -121,11 +172,6 @@ internal sealed record ServerOptions(
             throw new ArgumentException($"Invalid {option}: '{value}'. Expected 1-65535.");
         return port;
     }
-
-    private static int ParsePortOrDefault(string? value, int fallback) =>
-        !string.IsNullOrWhiteSpace(value) && int.TryParse(value.Trim(), out var parsed) && parsed >= 0 && parsed <= 65535
-            ? parsed
-            : fallback;
 
     private static string? NormalizeToken(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
