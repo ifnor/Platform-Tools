@@ -40,6 +40,7 @@ public partial class RemoteControlView : UserControl
         AttachedToVisualTree += (_, _) => LocalizationService.Apply(this);
         ExposureModeBox.SelectionChanged += (_, _) => ApplyExposureModeUi(persist: true);
         LoadSelfHostedSettings();
+        RefreshSavedPeersUi();
         BitrateSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) BitrateValueText.Text = $"{(int)BitrateSlider.Value} kbps"; };
         FpsSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) FpsValueText.Text = $"{(int)FpsSlider.Value} FPS"; };
         AllowClipboardBox.IsCheckedChanged += (_, _) => UpdateSessionUi();
@@ -465,10 +466,70 @@ public partial class RemoteControlView : UserControl
             }
             if (string.IsNullOrWhiteSpace(raw)) { SessionStatusText.Text = "请输入对端配对码或分享码 / Enter pairing or share code."; return; }
             SyncSelfHostedBeforeConnect();
+            var url = (SignalingUrlBox.Text ?? "").Trim();
             var passcode = string.IsNullOrWhiteSpace(UnattendedPasscodeBox.Text) ? null : UnattendedPasscodeBox.Text.Trim();
-            await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, BuildPermissions(), passcode);
+            await _client.RequestPairingAsync(url, raw, BuildPermissions(), passcode);
+            RememberRemotePeer(url, raw);
         }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
+    }
+
+    private void RememberRemotePeer(string url, string code)
+    {
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(code)) return;
+        var cleanCode = code.Trim().ToUpperInvariant();
+        if (cleanCode.Length > 16) return;
+        var hostLabel = Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.Host : url;
+        var label = $"{cleanCode} · {hostLabel}";
+        var list = AppSettingsService.Current.Settings.SavedRemotePeers;
+        list.RemoveAll(p => string.Equals(p.PairingCode, cleanCode, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(p.SignalingUrl, url, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, new SavedRemotePeer(label, url, cleanCode, DateTimeOffset.UtcNow));
+        if (list.Count > 6) list.RemoveRange(6, list.Count - 6);
+        AppSettingsService.Current.Save();
+        RefreshSavedPeersUi();
+    }
+
+    private void RefreshSavedPeersUi()
+    {
+        SavedPeersPanel.Children.Clear();
+        var peers = AppSettingsService.Current.Settings.SavedRemotePeers;
+        SavedPeersSection.IsVisible = peers.Count > 0;
+        foreach (var peer in peers.ToArray())
+        {
+            var container = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 2, Margin = new Avalonia.Thickness(0, 0, 6, 6) };
+            var connectBtn = new Button
+            {
+                Content = peer.Label,
+                FontSize = 11.5,
+                Padding = new Avalonia.Thickness(9, 4)
+            };
+            connectBtn.Classes.Add("secondary");
+            connectBtn.Click += async (_, _) =>
+            {
+                SignalingUrlBox.Text = peer.SignalingUrl;
+                ConnectPairingCodeBox.Text = peer.PairingCode;
+                await ConnectPeerCoreAsync();
+            };
+            var removeBtn = new Button
+            {
+                Content = "×",
+                FontSize = 11,
+                Padding = new Avalonia.Thickness(6, 4)
+            };
+            removeBtn.Classes.Add("quiet");
+            removeBtn.Click += (_, _) =>
+            {
+                AppSettingsService.Current.Settings.SavedRemotePeers.RemoveAll(p =>
+                    string.Equals(p.PairingCode, peer.PairingCode, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(p.SignalingUrl, peer.SignalingUrl, StringComparison.OrdinalIgnoreCase));
+                AppSettingsService.Current.Save();
+                RefreshSavedPeersUi();
+            };
+            container.Children.Add(connectBtn);
+            container.Children.Add(removeBtn);
+            SavedPeersPanel.Children.Add(container);
+        }
     }
 
     private async void CopyShareCode_Click(object? sender, RoutedEventArgs e)

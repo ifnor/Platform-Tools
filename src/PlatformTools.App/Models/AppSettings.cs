@@ -19,8 +19,11 @@ public sealed class AppSettings
     public string CustomSignalingUrl { get; set; } = "";
     public string CustomStunServer { get; set; } = "";
     public List<string> TrustedRemoteDeviceIds { get; set; } = [];
+    public List<SavedRemotePeer> SavedRemotePeers { get; set; } = [];
     public List<RecentService> RecentServices { get; set; } = [];
 }
+
+public sealed record SavedRemotePeer(string Label, string SignalingUrl, string PairingCode, DateTimeOffset LastUsedUtc);
 
 public sealed record RecentService(string Name, string Protocol, string Address, DateTimeOffset LastUsedUtc)
 {

@@ -98,6 +98,11 @@
               <Button x:Name="ConnectPeerButton" Grid.Column="1" Classes="primary" Content="发起配对连接" Click="ConnectPeer_Click"/>
             </Grid>
 
+            <StackPanel x:Name="SavedPeersSection" Spacing="6" IsVisible="False">
+              <TextBlock Text="常用 / 最近连接（点击一键直连）" Classes="eyebrow" FontSize="11"/>
+              <WrapPanel x:Name="SavedPeersPanel" Orientation="Horizontal"/>
+            </StackPanel>
+
             <Grid ColumnDefinitions="*,Auto">
               <Button x:Name="OpenViewerButton" Classes="primary" Content="打开远程窗口" Click="OpenViewer_Click" IsVisible="False" HorizontalAlignment="Left"/>
               <Button x:Name="StopSessionButton" Grid.Column="1" Classes="secondary danger" Content="即时停止" Click="StopSession_Click" IsEnabled="False" HorizontalAlignment="Right"/>

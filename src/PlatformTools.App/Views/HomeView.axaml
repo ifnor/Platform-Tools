@@ -45,8 +45,8 @@
 
           <ItemsControl x:Name="RecentItems" Grid.Row="1" IsVisible="False">
             <ItemsControl.ItemTemplate><DataTemplate x:DataType="models:RecentService">
-              <Border Padding="14,11" Margin="0,3" CornerRadius="12" Background="{DynamicResource SoftBrush}">
-                <Grid ColumnDefinitions="72,*,Auto">
+              <Border Padding="14,10" Margin="0,3" CornerRadius="12" Background="{DynamicResource SoftBrush}">
+                <Grid ColumnDefinitions="72,*,Auto,Auto">
                   <Border CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Padding="8,4" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <TextBlock Text="{Binding Protocol}" FontSize="11" FontWeight="Bold" Foreground="#1677FF"/>
                   </Border>
@@ -54,7 +54,8 @@
                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5"/>
                     <TextBlock Text="{Binding Address}" Classes="muted" FontSize="11.5" FontFamily="Consolas, Menlo, monospace" TextTrimming="CharacterEllipsis"/>
                   </StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding LastUsedUtc, StringFormat='{}{0:MM-dd HH:mm}'}" Classes="muted" FontSize="11" FontFamily="Consolas, Menlo, monospace" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                  <TextBlock Grid.Column="2" Text="{Binding LastUsedUtc, StringFormat='{}{0:MM-dd HH:mm}'}" Classes="muted" FontSize="11" FontFamily="Consolas, Menlo, monospace" VerticalAlignment="Center" Margin="12,0,10,0"/>
+                  <Button Grid.Column="3" Classes="secondary" Padding="10,5" FontSize="11.5" Content="复制" Tag="{Binding Address}" Click="CopyRecent_Click" VerticalAlignment="Center"/>
                 </Grid>
               </Border>
             </DataTemplate></ItemsControl.ItemTemplate>

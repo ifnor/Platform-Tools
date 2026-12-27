@@ -48,6 +48,7 @@ public partial class MobileShellView : UserControl
     private double _lastPinchDist;
     private Point _lastPinchMid;
     private readonly Dictionary<int, Point> _activePointers = new();
+    private readonly List<(string Url, string Code)> _mobileSavedPeers = new();
     private DateTimeOffset _lastPointerUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _twoFingerStartUtc = DateTimeOffset.MinValue;
     private bool _twoFingerMoved;
@@ -239,6 +240,7 @@ public partial class MobileShellView : UserControl
             var pass = string.IsNullOrWhiteSpace(UnattendedPassBox.Text) ? null : UnattendedPassBox.Text.Trim();
             RemoteStatusText.Text = "正在连接信令服务…";
             await _client.RequestPairingAsync(url, raw, new RemoteSessionPermissions(AllowControl: true), pass);
+            RememberMobilePeer(url, raw);
         }
         catch (Exception ex) { RemoteStatusText.Text = ex.Message; }
     }
@@ -259,23 +261,72 @@ public partial class MobileShellView : UserControl
                 CustomStunBox.Text = s.GetString();
                 _client.CustomStunServer = s.GetString()!.Trim();
             }
+            if (doc.RootElement.TryGetProperty("peers", out var peersEl) && peersEl.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                _mobileSavedPeers.Clear();
+                foreach (var item in peersEl.EnumerateArray())
+                {
+                    var pUrl = item.TryGetProperty("url", out var pu) ? pu.GetString() : null;
+                    var pCode = item.TryGetProperty("code", out var pc) ? pc.GetString() : null;
+                    if (!string.IsNullOrWhiteSpace(pUrl) && !string.IsNullOrWhiteSpace(pCode))
+                        _mobileSavedPeers.Add((pUrl!, pCode!));
+                }
+                RefreshMobileSavedPeersUi();
+            }
         }
         catch { }
     }
 
-    private static void SaveMobileRemoteSettings(string url, string stun)
+    private void SaveMobileRemoteSettings(string url, string stun)
     {
         try
         {
             if (string.IsNullOrWhiteSpace(url)) return;
-            var json = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            var payload = new
             {
-                ["signalingUrl"] = url,
-                ["customStun"] = stun
-            });
-            File.WriteAllText(MobileSettingsPath, json);
+                signalingUrl = url,
+                customStun = stun,
+                peers = _mobileSavedPeers.Select(p => new { url = p.Url, code = p.Code }).ToArray()
+            };
+            File.WriteAllText(MobileSettingsPath, System.Text.Json.JsonSerializer.Serialize(payload));
         }
         catch { }
+    }
+
+    private void RememberMobilePeer(string url, string code)
+    {
+        var cleanCode = (code ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(url) || cleanCode.Length is < 4 or > 16) return;
+        _mobileSavedPeers.RemoveAll(p => string.Equals(p.Code, cleanCode, StringComparison.OrdinalIgnoreCase) &&
+                                         string.Equals(p.Url, url, StringComparison.OrdinalIgnoreCase));
+        _mobileSavedPeers.Insert(0, (url, cleanCode));
+        if (_mobileSavedPeers.Count > 6) _mobileSavedPeers.RemoveRange(6, _mobileSavedPeers.Count - 6);
+        SaveMobileRemoteSettings(url, (CustomStunBox.Text ?? "").Trim());
+        RefreshMobileSavedPeersUi();
+    }
+
+    private void RefreshMobileSavedPeersUi()
+    {
+        MobileSavedPeersPanel.Children.Clear();
+        MobileSavedPeersSection.IsVisible = _mobileSavedPeers.Count > 0;
+        foreach (var peer in _mobileSavedPeers.ToArray())
+        {
+            var host = Uri.TryCreate(peer.Url, UriKind.Absolute, out var u) ? u.Host : peer.Url;
+            var btn = new Button
+            {
+                Content = $"{peer.Code} · {host}",
+                FontSize = 12,
+                Padding = new Thickness(11, 6)
+            };
+            btn.Classes.Add("secondary");
+            btn.Click += async (_, _) =>
+            {
+                SignalingUrlBox.Text = peer.Url;
+                PairingCodeBox.Text = peer.Code;
+                await ConnectRemoteCoreAsync();
+            };
+            MobileSavedPeersPanel.Children.Add(btn);
+        }
     }
 
     private async void StopRemote_Click(object? s, RoutedEventArgs e)

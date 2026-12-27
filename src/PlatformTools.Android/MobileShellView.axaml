@@ -39,6 +39,13 @@
                 <TextBox x:Name="PairingCodeBox" FontFamily="monospace" FontWeight="SemiBold" PlaceholderText="输入 8 位配对码或直接粘贴分享码"/>
               </StackPanel>
 
+              <StackPanel x:Name="MobileSavedPeersSection" Spacing="6" IsVisible="False">
+                <TextBlock Text="常用 / 最近连接（点击一键直连）" Classes="eyebrow" FontSize="11"/>
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                  <StackPanel x:Name="MobileSavedPeersPanel" Orientation="Horizontal" Spacing="6"/>
+                </ScrollViewer>
+              </StackPanel>
+
               <Button x:Name="ToggleAdvancedRemoteBtn" Classes="secondary" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
                       Content="▸ 高级选项（自定义 STUN / 无人值守密码）" Click="ToggleAdvancedRemote_Click"/>
 
