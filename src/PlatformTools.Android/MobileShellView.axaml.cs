@@ -194,9 +194,9 @@ public partial class MobileShellView : UserControl
 
     private void ApplySafeAreaInsets(Thickness safeArea)
     {
-        var top = Math.Max(36, safeArea.Top + 10);
-        var bottomDock = Math.Max(14, safeArea.Bottom + 8);
-        var scrollBottom = bottomDock + 86;
+        var top = Math.Max(42, safeArea.Top + 12);
+        var bottomDock = Math.Max(12, safeArea.Bottom + 4);
+        var scrollBottom = bottomDock + 84;
         foreach (var sv in new[] { TabRemote, TabConnect, TabFtp, TabSettings })
             sv.Padding = new Thickness(18, top, 18, scrollBottom);
         BottomNavDock.Margin = new Thickness(18, 0, 18, bottomDock);

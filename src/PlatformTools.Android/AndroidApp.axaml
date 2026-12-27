@@ -5,48 +5,48 @@
   <Application.Resources>
     <ResourceDictionary>
       <ResourceDictionary.ThemeDictionaries>
-        <!-- Material 3 Light Tonal Palette (dynamically overridden by Android 12+ wallpaper colors at runtime) -->
+        <!-- Crisp Vibrant Material 3 Light Palette -->
         <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="M3Surface" Color="#F8F9FF"/>
+          <SolidColorBrush x:Key="M3Surface" Color="#F4F6FB"/>
           <SolidColorBrush x:Key="M3SurfaceContainerLow" Color="#FFFFFF"/>
-          <SolidColorBrush x:Key="M3SurfaceContainer" Color="#EEF1FA"/>
-          <SolidColorBrush x:Key="M3SurfaceContainerHigh" Color="#E5EAF6"/>
-          <SolidColorBrush x:Key="M3Primary" Color="#295EA7"/>
+          <SolidColorBrush x:Key="M3SurfaceContainer" Color="#EDF1F9"/>
+          <SolidColorBrush x:Key="M3SurfaceContainerHigh" Color="#F1F4FA"/>
+          <SolidColorBrush x:Key="M3Primary" Color="#2563EB"/>
           <SolidColorBrush x:Key="M3OnPrimary" Color="#FFFFFF"/>
-          <SolidColorBrush x:Key="M3PrimaryContainer" Color="#D6E3FF"/>
-          <SolidColorBrush x:Key="M3OnPrimaryContainer" Color="#001B3E"/>
-          <SolidColorBrush x:Key="M3SecondaryContainer" Color="#DAE2F9"/>
-          <SolidColorBrush x:Key="M3OnSecondaryContainer" Color="#131C2B"/>
-          <SolidColorBrush x:Key="M3ErrorContainer" Color="#FFDAD6"/>
-          <SolidColorBrush x:Key="M3OnErrorContainer" Color="#410002"/>
-          <SolidColorBrush x:Key="M3OnSurface" Color="#191C20"/>
-          <SolidColorBrush x:Key="M3OnSurfaceVariant" Color="#44474E"/>
-          <SolidColorBrush x:Key="M3Outline" Color="#74777F"/>
-          <SolidColorBrush x:Key="M3OutlineVariant" Color="#C4C6D0"/>
-          <SolidColorBrush x:Key="M3InverseSurface" Color="#2E3036"/>
-          <SolidColorBrush x:Key="M3InverseOnSurface" Color="#F0F0F7"/>
+          <SolidColorBrush x:Key="M3PrimaryContainer" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="M3OnPrimaryContainer" Color="#0F172A"/>
+          <SolidColorBrush x:Key="M3SecondaryContainer" Color="#EBF2FF"/>
+          <SolidColorBrush x:Key="M3OnSecondaryContainer" Color="#1D4ED8"/>
+          <SolidColorBrush x:Key="M3ErrorContainer" Color="#FEE2E2"/>
+          <SolidColorBrush x:Key="M3OnErrorContainer" Color="#B91C1C"/>
+          <SolidColorBrush x:Key="M3OnSurface" Color="#0F172A"/>
+          <SolidColorBrush x:Key="M3OnSurfaceVariant" Color="#64748B"/>
+          <SolidColorBrush x:Key="M3Outline" Color="#CBD5E1"/>
+          <SolidColorBrush x:Key="M3OutlineVariant" Color="#E2E8F0"/>
+          <SolidColorBrush x:Key="M3InverseSurface" Color="#1E293B"/>
+          <SolidColorBrush x:Key="M3InverseOnSurface" Color="#F8FAFC"/>
         </ResourceDictionary>
 
-        <!-- Material 3 Dark Tonal Palette -->
+        <!-- Crisp Vibrant Material 3 Dark Palette -->
         <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="M3Surface" Color="#111318"/>
-          <SolidColorBrush x:Key="M3SurfaceContainerLow" Color="#191C22"/>
-          <SolidColorBrush x:Key="M3SurfaceContainer" Color="#1E222A"/>
-          <SolidColorBrush x:Key="M3SurfaceContainerHigh" Color="#282D37"/>
-          <SolidColorBrush x:Key="M3Primary" Color="#A9C7FF"/>
-          <SolidColorBrush x:Key="M3OnPrimary" Color="#003063"/>
-          <SolidColorBrush x:Key="M3PrimaryContainer" Color="#104588"/>
-          <SolidColorBrush x:Key="M3OnPrimaryContainer" Color="#D6E3FF"/>
-          <SolidColorBrush x:Key="M3SecondaryContainer" Color="#354258"/>
-          <SolidColorBrush x:Key="M3OnSecondaryContainer" Color="#DAE2F9"/>
-          <SolidColorBrush x:Key="M3ErrorContainer" Color="#93000A"/>
-          <SolidColorBrush x:Key="M3OnErrorContainer" Color="#FFDAD6"/>
-          <SolidColorBrush x:Key="M3OnSurface" Color="#E2E2E9"/>
-          <SolidColorBrush x:Key="M3OnSurfaceVariant" Color="#C4C6D0"/>
-          <SolidColorBrush x:Key="M3Outline" Color="#8E9099"/>
-          <SolidColorBrush x:Key="M3OutlineVariant" Color="#44474E"/>
-          <SolidColorBrush x:Key="M3InverseSurface" Color="#E2E2E9"/>
-          <SolidColorBrush x:Key="M3InverseOnSurface" Color="#2E3036"/>
+          <SolidColorBrush x:Key="M3Surface" Color="#0B1120"/>
+          <SolidColorBrush x:Key="M3SurfaceContainerLow" Color="#131C2E"/>
+          <SolidColorBrush x:Key="M3SurfaceContainer" Color="#182236"/>
+          <SolidColorBrush x:Key="M3SurfaceContainerHigh" Color="#1E2B44"/>
+          <SolidColorBrush x:Key="M3Primary" Color="#3B82F6"/>
+          <SolidColorBrush x:Key="M3OnPrimary" Color="#FFFFFF"/>
+          <SolidColorBrush x:Key="M3PrimaryContainer" Color="#131C2E"/>
+          <SolidColorBrush x:Key="M3OnPrimaryContainer" Color="#F1F5F9"/>
+          <SolidColorBrush x:Key="M3SecondaryContainer" Color="#1E3A5F"/>
+          <SolidColorBrush x:Key="M3OnSecondaryContainer" Color="#93C5FD"/>
+          <SolidColorBrush x:Key="M3ErrorContainer" Color="#451A1E"/>
+          <SolidColorBrush x:Key="M3OnErrorContainer" Color="#FCA5A5"/>
+          <SolidColorBrush x:Key="M3OnSurface" Color="#F1F5F9"/>
+          <SolidColorBrush x:Key="M3OnSurfaceVariant" Color="#94A3B8"/>
+          <SolidColorBrush x:Key="M3Outline" Color="#334155"/>
+          <SolidColorBrush x:Key="M3OutlineVariant" Color="#1E293B"/>
+          <SolidColorBrush x:Key="M3InverseSurface" Color="#F1F5F9"/>
+          <SolidColorBrush x:Key="M3InverseOnSurface" Color="#0F172A"/>
         </ResourceDictionary>
       </ResourceDictionary.ThemeDictionaries>
     </ResourceDictionary>
@@ -65,21 +65,24 @@
       <Setter Property="LetterSpacing" Value="0.3"/>
     </Style>
 
-    <!-- Material 3 Tonal Cards (borderless tonal elevation) -->
+    <!-- Material 3 Elevated Clean Cards -->
     <Style Selector="Border.m3-card">
       <Setter Property="Background" Value="{DynamicResource M3SurfaceContainerLow}"/>
-      <Setter Property="CornerRadius" Value="24"/>
-      <Setter Property="Padding" Value="20"/>
+      <Setter Property="CornerRadius" Value="22"/>
+      <Setter Property="Padding" Value="18"/>
+      <Setter Property="BoxShadow" Value="0 4 18 0 #0D0F172A"/>
     </Style>
     <Style Selector="Border.m3-hero">
       <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}"/>
-      <Setter Property="CornerRadius" Value="28"/>
-      <Setter Property="Padding" Value="22"/>
+      <Setter Property="CornerRadius" Value="22"/>
+      <Setter Property="Padding" Value="20"/>
+      <Setter Property="BoxShadow" Value="0 6 24 0 #140F172A"/>
     </Style>
     <Style Selector="Border.m3-tonal-card">
-      <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}"/>
-      <Setter Property="CornerRadius" Value="20"/>
-      <Setter Property="Padding" Value="16"/>
+      <Setter Property="Background" Value="{DynamicResource M3SurfaceContainerLow}"/>
+      <Setter Property="CornerRadius" Value="18"/>
+      <Setter Property="Padding" Value="15"/>
+      <Setter Property="BoxShadow" Value="0 2 10 0 #0A0F172A"/>
     </Style>
 
     <!-- Material 3 Pill Buttons with tactile pressed feedback -->

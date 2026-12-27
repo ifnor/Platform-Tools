@@ -8,8 +8,8 @@
     <Grid x:Name="MainShell">
 
       <!-- TAB 1: REMOTE CONTROL (Material 3 Hero + Expandable Node Tile) -->
-      <ScrollViewer x:Name="TabRemote" Padding="18,46,18,124">
-        <StackPanel Spacing="16">
+      <ScrollViewer x:Name="TabRemote" Padding="18,46,18,124" VerticalContentAlignment="Top">
+        <StackPanel Spacing="14" VerticalAlignment="Top">
           <!-- MD3 Top App Bar -->
           <Grid ColumnDefinitions="*,Auto" Margin="2,0,2,2">
             <StackPanel Spacing="2">
@@ -33,10 +33,10 @@
               </StackPanel>
 
               <Grid ColumnDefinitions="*,8,Auto">
-                <TextBox x:Name="PairingCodeBox" Background="{DynamicResource M3SurfaceContainerLow}"
+                <TextBox x:Name="PairingCodeBox" Background="{DynamicResource M3SurfaceContainerHigh}"
                          FontFamily="monospace" FontSize="16" FontWeight="Bold" LetterSpacing="1.2"
                          PlaceholderText="输入配对码 / 分享码"/>
-                <Button Grid.Column="2" Classes="m3-tonal" Padding="14,0" MinHeight="52" Content="粘贴" Click="PastePairingCode_Click"/>
+                <Button Grid.Column="2" Classes="m3-tonal" Padding="16,0" MinHeight="52" Content="粘贴" Click="PastePairingCode_Click"/>
               </Grid>
 
               <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -113,8 +113,8 @@
       </ScrollViewer>
 
       <!-- TAB 2: CONNECT (.ptlink / Share Code) -->
-      <ScrollViewer x:Name="TabConnect" IsVisible="False" Padding="18,46,18,124">
-        <StackPanel Spacing="16">
+      <ScrollViewer x:Name="TabConnect" IsVisible="False" Padding="18,46,18,124" VerticalContentAlignment="Top">
+        <StackPanel Spacing="14" VerticalAlignment="Top">
           <StackPanel Spacing="2" Margin="2,0">
             <TextBlock Text="连接服务" FontSize="28" FontWeight="Bold" LetterSpacing="-0.5"/>
             <TextBlock Text="解析一键分享码或 AES-256-GCM 加密 .ptlink 文件" Classes="muted" FontSize="12.5"/>
@@ -149,8 +149,8 @@
       </ScrollViewer>
 
       <!-- TAB 3: PHONE FTP SERVER -->
-      <ScrollViewer x:Name="TabFtp" IsVisible="False" Padding="18,46,18,124">
-        <StackPanel Spacing="16">
+      <ScrollViewer x:Name="TabFtp" IsVisible="False" Padding="18,46,18,124" VerticalContentAlignment="Top">
+        <StackPanel Spacing="14" VerticalAlignment="Top">
           <StackPanel Spacing="2" Margin="2,0">
             <TextBlock Text="手机 FTP" FontSize="28" FontWeight="Bold" LetterSpacing="-0.5"/>
             <TextBlock Text="同一 Wi-Fi 下电脑直接访问手机目录（默认匿名只读）" Classes="muted" FontSize="12.5"/>
@@ -216,8 +216,8 @@
       </ScrollViewer>
 
       <!-- TAB 4: SETTINGS (Native Android Settings ListTiles) -->
-      <ScrollViewer x:Name="TabSettings" IsVisible="False" Padding="18,46,18,124">
-        <StackPanel Spacing="16">
+      <ScrollViewer x:Name="TabSettings" IsVisible="False" Padding="18,46,18,124" VerticalContentAlignment="Top">
+        <StackPanel Spacing="14" VerticalAlignment="Top">
           <StackPanel Spacing="2" Margin="2,0">
             <TextBlock Text="设置" FontSize="28" FontWeight="Bold" LetterSpacing="-0.5"/>
             <TextBlock Text="外观主题、设备标识与在线自更新" Classes="muted" FontSize="12.5"/>
