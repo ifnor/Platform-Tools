@@ -194,9 +194,14 @@ public partial class MobileShellView : UserControl
 
     private void ApplySafeAreaInsets(Thickness safeArea)
     {
-        var top = Math.Max(42, safeArea.Top + 12);
-        var bottomDock = Math.Max(12, safeArea.Bottom + 4);
-        var scrollBottom = bottomDock + 84;
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
+        if (scale < 1.0) scale = 1.0;
+        // Avalonia Android InsetsManager can report raw physical pixels on high-DPI displays; normalize to DIPs and clamp safely.
+        var topDip = safeArea.Top > 70 ? safeArea.Top / scale : safeArea.Top;
+        var bottomDip = safeArea.Bottom > 48 ? safeArea.Bottom / scale : safeArea.Bottom;
+        var top = Math.Clamp(topDip + 10, 38, 58);
+        var bottomDock = Math.Clamp(bottomDip + 6, 14, 32);
+        var scrollBottom = bottomDock + 86;
         foreach (var sv in new[] { TabRemote, TabConnect, TabFtp, TabSettings })
             sv.Padding = new Thickness(18, top, 18, scrollBottom);
         BottomNavDock.Margin = new Thickness(18, 0, 18, bottomDock);

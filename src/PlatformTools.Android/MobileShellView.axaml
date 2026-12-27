@@ -57,23 +57,25 @@
           <!-- Expandable Signaling Node Card (Native ListTile + Editor) -->
           <Border Classes="m3-card" Padding="0">
             <StackPanel>
-              <Button Classes="m3-listtile" Padding="18,16" Click="ToggleNodeEditor_Click">
-                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="12">
-                  <Border Width="42" Height="42" CornerRadius="21" Background="{DynamicResource M3SecondaryContainer}" VerticalAlignment="Center">
-                    <Path Width="20" Height="20" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z"
-                          Stroke="{DynamicResource M3OnSecondaryContainer}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"/>
-                  </Border>
-                  <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <TextBlock Text="信令与中继节点" FontSize="15" FontWeight="SemiBold"/>
-                      <Ellipse x:Name="NodeSummaryDot" Width="7" Height="7" Fill="#94A3B8" VerticalAlignment="Center"/>
+              <Grid ColumnDefinitions="*,Auto" Margin="6,4,14,4">
+                <Button Classes="m3-listtile" Padding="12,12" Click="ToggleNodeEditor_Click">
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                    <Border Width="42" Height="42" CornerRadius="21" Background="{DynamicResource M3SecondaryContainer}" VerticalAlignment="Center">
+                      <Path Width="20" Height="20" Stretch="Uniform" Data="M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M2,12H22M12,2A15,15 0 0,1 16,12A15,15 0 0,1 12,22A15,15 0 0,1 8,12A15,15 0 0,1 12,2Z"
+                            Stroke="{DynamicResource M3OnSecondaryContainer}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"/>
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="信令与中继节点" FontSize="15" FontWeight="SemiBold"/>
+                        <Ellipse x:Name="NodeSummaryDot" Width="7" Height="7" Fill="#94A3B8" VerticalAlignment="Center"/>
+                      </StackPanel>
+                      <TextBlock x:Name="NodeSummaryText" Text="ws://192.168.1.100:9090/ws" Classes="muted" FontSize="12" FontFamily="monospace" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <TextBlock x:Name="NodeSummaryText" Text="ws://192.168.1.100:9090/ws" Classes="muted" FontSize="12" FontFamily="monospace" TextTrimming="CharacterEllipsis"/>
-                  </StackPanel>
-                  <Button x:Name="QuickTestNodeBtn" Grid.Column="2" Classes="m3-tonal" MinHeight="36" Padding="12,6" FontSize="12" Content="测试" Click="TestSignaling_Click" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="NodeChevronText" Grid.Column="3" Text="▾" Classes="muted" FontSize="16" VerticalAlignment="Center"/>
-                </Grid>
-              </Button>
+                    <TextBlock x:Name="NodeChevronText" Grid.Column="2" Text="▾" Classes="muted" FontSize="16" VerticalAlignment="Center" Margin="4,0,2,0"/>
+                  </Grid>
+                </Button>
+                <Button x:Name="QuickTestNodeBtn" Grid.Column="1" Classes="m3-tonal" MinHeight="36" Padding="14,6" FontSize="12.5" Content="测试" Click="TestSignaling_Click" VerticalAlignment="Center"/>
+              </Grid>
 
               <!-- Collapsible Node & Advanced Editor -->
               <StackPanel x:Name="NodeEditorPanel" IsVisible="False" Spacing="14" Margin="18,4,18,18">
