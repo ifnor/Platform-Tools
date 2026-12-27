@@ -6,7 +6,11 @@ namespace PlatformTools.Android;
 
 public partial class AndroidApp : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        MainActivity.TryApplyMaterialYouDynamicColors(this);
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {

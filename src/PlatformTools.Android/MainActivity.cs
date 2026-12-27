@@ -117,6 +117,65 @@ public sealed class MainActivity : AvaloniaMainActivity
         });
     }
 
+    public static void PerformHapticTick()
+    {
+        var act = _current;
+        if (act?.Window?.DecorView is not { } view) return;
+        act.RunOnUiThread(() =>
+        {
+            try { view.PerformHapticFeedback(FeedbackConstants.ClockTick); } catch { }
+        });
+    }
+
+    public static void TryApplyMaterialYouDynamicColors(Avalonia.Application app)
+    {
+        if (!OperatingSystem.IsAndroidVersionAtLeast(31)) return;
+        var ctx = _current ?? global::Android.App.Application.Context;
+        if (ctx is null) return;
+        try
+        {
+            static Avalonia.Media.Color ReadColor(Context c, int resId)
+            {
+                var argb = c.GetColor(resId);
+                return Avalonia.Media.Color.FromArgb(
+                    (byte)((argb >> 24) & 0xFF),
+                    (byte)((argb >> 16) & 0xFF),
+                    (byte)((argb >> 8) & 0xFF),
+                    (byte)(argb & 0xFF));
+            }
+
+            if (app.Resources.ThemeDictionaries.TryGetValue(Avalonia.Styling.ThemeVariant.Light, out var lightObj) &&
+                lightObj is Avalonia.Controls.ResourceDictionary light)
+            {
+                light["M3Primary"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1600));
+                light["M3PrimaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1100));
+                light["M3OnPrimaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1900));
+                light["M3SecondaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent2100));
+                light["M3OnSecondaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent2900));
+                light["M3Surface"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral110));
+                light["M3SurfaceContainerLow"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral10));
+                light["M3SurfaceContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral150));
+                light["M3SurfaceContainerHigh"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral1100));
+            }
+
+            if (app.Resources.ThemeDictionaries.TryGetValue(Avalonia.Styling.ThemeVariant.Dark, out var darkObj) &&
+                darkObj is Avalonia.Controls.ResourceDictionary dark)
+            {
+                dark["M3Primary"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1200));
+                dark["M3OnPrimary"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1800));
+                dark["M3PrimaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1700));
+                dark["M3OnPrimaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent1100));
+                dark["M3SecondaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent2700));
+                dark["M3OnSecondaryContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemAccent2100));
+                dark["M3Surface"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral1900));
+                dark["M3SurfaceContainerLow"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral1800));
+                dark["M3SurfaceContainer"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral1800));
+                dark["M3SurfaceContainerHigh"] = new Avalonia.Media.SolidColorBrush(ReadColor(ctx, global::Android.Resource.Color.SystemNeutral1700));
+            }
+        }
+        catch { /* Fallback to static MD3 palette on OEM ROMs without dynamic color resources. */ }
+    }
+
     protected override void OnNewIntent(Intent? intent)
     {
         base.OnNewIntent(intent);

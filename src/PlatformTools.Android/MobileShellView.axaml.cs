@@ -55,6 +55,7 @@ public partial class MobileShellView : UserControl
     private Point _pressStartPos;
     private bool _longPressTriggered;
     private System.Threading.CancellationTokenSource? _longPressCts;
+    private System.Threading.CancellationTokenSource? _snackbarCts;
     private readonly DispatcherTimer _statsTimer;
     private int _rxFrameCount;
     private long _rxByteCount;
@@ -82,6 +83,7 @@ public partial class MobileShellView : UserControl
         {
             RemoteStatusText.Text = $"已连接（指纹 {s.SessionFingerprint}）";
             StopRemoteButton.IsEnabled = true;
+            StopRemoteButton.IsVisible = true;
             ConnectRemoteButton.IsEnabled = false;
             RemoteViewerOverlay.IsVisible = true;
             Background = new SolidColorBrush(Color.Parse("#070A0F"));
@@ -153,6 +155,7 @@ public partial class MobileShellView : UserControl
             ResetZoom();
             ViewerCollapsedPill.Content = "▼ 展开控制栏";
             StopRemoteButton.IsEnabled = false;
+            StopRemoteButton.IsVisible = false;
             ConnectRemoteButton.IsEnabled = true;
             DisposeBitmaps();
             if (!string.IsNullOrWhiteSpace(reason) && reason != "stopped")
@@ -164,10 +167,33 @@ public partial class MobileShellView : UserControl
 
     private void SelectTab(Control activeTab, Button activeBtn)
     {
+        MainActivity.PerformHapticTick();
         foreach (var tab in new Control[] { TabRemote, TabConnect, TabFtp, TabSettings })
             tab.IsVisible = ReferenceEquals(tab, activeTab);
         foreach (var btn in new[] { NavRemoteBtn, NavConnectBtn, NavFtpBtn, NavSettingsBtn })
             btn.Classes.Set("active", ReferenceEquals(btn, activeBtn));
+    }
+
+    private void ShowSnackbar(string message)
+    {
+        try { _snackbarCts?.Cancel(); _snackbarCts?.Dispose(); } catch { }
+        var cts = new System.Threading.CancellationTokenSource();
+        _snackbarCts = cts;
+        SnackbarText.Text = message;
+        SnackbarBanner.IsVisible = true;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(2600, cts.Token);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!cts.IsCancellationRequested)
+                        SnackbarBanner.IsVisible = false;
+                });
+            }
+            catch (OperationCanceledException) { }
+        });
     }
 
     private void NavRemote_Click(object? s, RoutedEventArgs e) => SelectTab(TabRemote, NavRemoteBtn);
@@ -175,36 +201,64 @@ public partial class MobileShellView : UserControl
     private void NavFtp_Click(object? s, RoutedEventArgs e) => SelectTab(TabFtp, NavFtpBtn);
     private void NavSettings_Click(object? s, RoutedEventArgs e) => SelectTab(TabSettings, NavSettingsBtn);
 
-    private void ToggleAdvancedRemote_Click(object? s, RoutedEventArgs e)
+    private void ToggleNodeEditor_Click(object? s, RoutedEventArgs e)
     {
-        AdvancedRemotePanel.IsVisible = !AdvancedRemotePanel.IsVisible;
-        ToggleAdvancedRemoteBtn.Content = AdvancedRemotePanel.IsVisible
-            ? "▾ 收起高级选项（自定义 STUN / 无人值守密码）"
-            : "▸ 高级选项（自定义 STUN / 无人值守密码）";
+        MainActivity.PerformHapticTick();
+        NodeEditorPanel.IsVisible = !NodeEditorPanel.IsVisible;
+        NodeChevronText.Text = NodeEditorPanel.IsVisible ? "▴" : "▾";
+    }
+
+    private async void PastePairingCode_Click(object? s, RoutedEventArgs e)
+    {
+        MainActivity.PerformHapticTick();
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is not { } cb) return;
+            var text = await ClipboardExtensions.TryGetTextAsync(cb);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                ShowSnackbar("剪贴板为空");
+                return;
+            }
+            PairingCodeBox.Text = text.Trim();
+            ShowSnackbar("已粘贴配对码 / 分享码");
+        }
+        catch { }
     }
 
     private async void TestSignaling_Click(object? s, RoutedEventArgs e)
     {
+        MainActivity.PerformHapticTick();
         TestSignalingButton.IsEnabled = false;
+        QuickTestNodeBtn.IsEnabled = false;
         RemoteStatusText.Text = "正在测试信令服务器连通性…";
         try
         {
-            var (_, _, msg) = await RemoteControlClient.TestSignalingConnectionAsync(SignalingUrlBox.Text ?? "");
+            var url = (SignalingUrlBox.Text ?? "").Trim();
+            NodeSummaryText.Text = string.IsNullOrWhiteSpace(url) ? "未配置地址" : url;
+            var (ok, rtt, msg) = await RemoteControlClient.TestSignalingConnectionAsync(url);
+            NodeSummaryDot.Fill = new SolidColorBrush(Color.Parse(ok ? "#10B981" : "#EF4444"));
+            RemoteStatusDot.Fill = new SolidColorBrush(Color.Parse(ok ? "#10B981" : "#EF4444"));
             RemoteStatusText.Text = msg;
+            ShowSnackbar(ok ? $"节点连通正常（{rtt} ms）" : msg);
         }
         finally
         {
             TestSignalingButton.IsEnabled = true;
+            QuickTestNodeBtn.IsEnabled = true;
         }
     }
 
     private void SaveSignaling_Click(object? s, RoutedEventArgs e)
     {
+        MainActivity.PerformHapticTick();
         var url = (SignalingUrlBox.Text ?? "").Trim();
         var stun = (CustomStunBox.Text ?? "").Trim();
         _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
         SaveMobileRemoteSettings(url, stun);
+        NodeSummaryText.Text = string.IsNullOrWhiteSpace(url) ? "未配置地址" : url;
         RemoteStatusText.Text = "自建信令配置已保存。";
+        ShowSnackbar("节点配置已保存");
     }
 
     private async void ConnectRemote_Click(object? s, RoutedEventArgs e) => await ConnectRemoteCoreAsync();
@@ -255,7 +309,10 @@ public partial class MobileShellView : UserControl
             if (!File.Exists(MobileSettingsPath)) return;
             using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(MobileSettingsPath));
             if (doc.RootElement.TryGetProperty("signalingUrl", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+            {
                 SignalingUrlBox.Text = u.GetString();
+                NodeSummaryText.Text = u.GetString();
+            }
             if (doc.RootElement.TryGetProperty("customStun", out var s) && !string.IsNullOrWhiteSpace(s.GetString()))
             {
                 CustomStunBox.Text = s.GetString();
@@ -315,10 +372,9 @@ public partial class MobileShellView : UserControl
             var btn = new Button
             {
                 Content = $"{peer.Code} · {host}",
-                FontSize = 12,
-                Padding = new Thickness(11, 6)
+                FontSize = 12.5
             };
-            btn.Classes.Add("secondary");
+            btn.Classes.Add("m3-chip");
             btn.Click += async (_, _) =>
             {
                 SignalingUrlBox.Text = peer.Url;
@@ -889,33 +945,47 @@ public partial class MobileShellView : UserControl
         }
     }
 
-    private async void ChooseFtpRoot_Click(object? s, RoutedEventArgs e)
+    private async void PickFtpFolder_Click(object? s, RoutedEventArgs e)
     {
+        MainActivity.PerformHapticTick();
         if (TopLevel.GetTopLevel(this) is not { } top) return;
         try
         {
             var folders = await top.StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             { Title = "选择手机 FTP 共享目录", AllowMultiple = false });
             if (folders.FirstOrDefault()?.TryGetLocalPath() is { } path)
+            {
                 FtpRootBox.Text = path;
+                ShowSnackbar("已更新 FTP 共享目录");
+            }
         }
         catch (Exception ex) { FtpStateText.Text = ex.Message; }
     }
 
+    private void FtpAnon_Changed(object? s, RoutedEventArgs e)
+    {
+        if (FtpCredPanel is not null)
+            FtpCredPanel.IsVisible = FtpAnonSwitch.IsChecked != true;
+    }
+
     private async void StartFtp_Click(object? s, RoutedEventArgs e)
     {
+        MainActivity.PerformHapticTick();
         try
         {
             var sharedDir = string.IsNullOrWhiteSpace(FtpRootBox.Text) ? ResolveDefaultFtpDirectory() : FtpRootBox.Text.Trim();
             FtpRootBox.Text = sharedDir;
             Directory.CreateDirectory(sharedDir);
+            var port = int.TryParse((FtpPortBox.Text ?? "").Trim(), out var parsedPort) && parsedPort is >= 1024 and <= 65535 ? parsedPort : 2121;
+            var anonymous = FtpAnonSwitch.IsChecked == true;
+            var user = anonymous ? "" : (FtpUserBox.Text ?? "").Trim();
             var options = new LocalFtpOptions(
                 sharedDir,
-                (FtpUserBox.Text ?? "").Trim(),
-                Port: 2121,
+                user,
+                Port: port,
                 PassiveStart: 30000,
                 PassiveEnd: 30009,
-                Writable: FtpWritableBox.IsChecked == true).Validate();
+                Writable: false).Validate();
 
             _ftpServer = new ManagedFtpServer();
             var passwords = options.IsAnonymous
@@ -923,38 +993,81 @@ public partial class MobileShellView : UserControl
                 : new Dictionary<string, string> { [options.User] = FtpPassBox.Text ?? "" };
             await _ftpServer.StartAsync(options, passwords);
 
-            var allIps = LanDirectTransport.GetLocalIpv4Candidates(2121)
+            var allIps = LanDirectTransport.GetLocalIpv4Candidates(port)
                 .Where(c => !c.StartsWith("127.0.0.1", StringComparison.Ordinal))
                 .OrderBy(c => c.StartsWith("192.168.", StringComparison.Ordinal) ? 0
                             : c.StartsWith("10.", StringComparison.Ordinal) ? 1
                             : c.StartsWith("172.", StringComparison.Ordinal) ? 2 : 3)
                 .ToArray();
             var urls = allIps.Length > 0
-                ? string.Join("\n", allIps.Select(ip => $"ftp://{ip}"))
-                : "ftp://127.0.0.1:2121";
-            FtpStateText.Text = $"FTP 运行中（{(options.IsAnonymous ? "匿名" : options.User)} · {(options.Writable ? "读写" : "只读")}）\n{urls}";
-            StartFtpButton.IsEnabled = false;
-            StopFtpButton.IsEnabled = true;
+                ? allIps.Select(ip => $"ftp://{ip}").ToArray()
+                : new[] { $"ftp://127.0.0.1:{port}" };
+
+            FtpStatusDot.Fill = new SolidColorBrush(Color.Parse("#10B981"));
+            FtpStateText.Text = $"运行中（{(options.IsAnonymous ? "匿名只读" : options.User)}）· 点按下方地址复制";
+            FtpIpsPanel.Children.Clear();
+            foreach (var u in urls)
+            {
+                var chip = new Button { Content = u, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left };
+                chip.Classes.Add("m3-chip");
+                chip.Click += async (_, _) =>
+                {
+                    MainActivity.PerformHapticTick();
+                    if (TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+                    {
+                        await cb.SetTextAsync(u);
+                        ShowSnackbar($"已复制 {u}");
+                    }
+                };
+                FtpIpsPanel.Children.Add(chip);
+            }
+            FtpIpsPanel.IsVisible = true;
+            FtpStartButton.IsEnabled = false;
+            FtpStopButton.IsEnabled = true;
+            ShowSnackbar("手机 FTP 已开启");
         }
-        catch (Exception ex) { FtpStateText.Text = ex.Message; }
+        catch (Exception ex) { FtpStateText.Text = ex.Message; ShowSnackbar(ex.Message); }
     }
 
     private async void StopFtp_Click(object? s, RoutedEventArgs e)
     {
+        MainActivity.PerformHapticTick();
         if (_ftpServer is { } srv)
         {
             _ftpServer = null;
             await srv.DisposeAsync();
         }
-        FtpStateText.Text = "FTP 已停止";
-        StartFtpButton.IsEnabled = true;
-        StopFtpButton.IsEnabled = false;
+        FtpStatusDot.Fill = new SolidColorBrush(Color.Parse("#94A3B8"));
+        FtpStateText.Text = "FTP 未启动";
+        FtpIpsPanel.Children.Clear();
+        FtpIpsPanel.IsVisible = false;
+        FtpStartButton.IsEnabled = true;
+        FtpStopButton.IsEnabled = false;
+        ShowSnackbar("手机 FTP 已停止");
     }
 
     // --- Tab 4: Settings & Self-Update ---
-    private void ThemeSystem_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Default; }
-    private void ThemeLight_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Light; }
-    private void ThemeDark_Click(object? s, RoutedEventArgs e) { if (Application.Current is { } a) a.RequestedThemeVariant = ThemeVariant.Dark; }
+    private void SetThemeUi(ThemeVariant variant, Button activeBtn)
+    {
+        MainActivity.PerformHapticTick();
+        if (Application.Current is { } a) a.RequestedThemeVariant = variant;
+        foreach (var btn in new[] { ThemeLightBtn, ThemeDarkBtn, ThemeSystemBtn })
+            btn.Classes.Set("active", ReferenceEquals(btn, activeBtn));
+    }
+
+    private void ThemeSystem_Click(object? s, RoutedEventArgs e) => SetThemeUi(ThemeVariant.Default, ThemeSystemBtn);
+    private void ThemeLight_Click(object? s, RoutedEventArgs e) => SetThemeUi(ThemeVariant.Light, ThemeLightBtn);
+    private void ThemeDark_Click(object? s, RoutedEventArgs e) => SetThemeUi(ThemeVariant.Dark, ThemeDarkBtn);
+
+    private async void CopyDeviceId_Click(object? s, RoutedEventArgs e)
+    {
+        MainActivity.PerformHapticTick();
+        if (TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+        {
+            await cb.SetTextAsync(_client.DeviceId);
+            ShowSnackbar("设备 ID 已复制");
+        }
+    }
 
     private async void CheckUpdate_Click(object? s, RoutedEventArgs e)
     {
