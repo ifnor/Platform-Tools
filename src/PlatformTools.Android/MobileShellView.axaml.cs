@@ -47,6 +47,11 @@ public partial class MobileShellView : UserControl
     private Point _lastPinchMid;
     private readonly Dictionary<int, Point> _activePointers = new();
     private DateTimeOffset _lastPointerUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _twoFingerStartUtc = DateTimeOffset.MinValue;
+    private bool _twoFingerMoved;
+    private Point _pressStartPos;
+    private bool _longPressTriggered;
+    private System.Threading.CancellationTokenSource? _longPressCts;
     private readonly DispatcherTimer _statsTimer;
     private int _rxFrameCount;
     private long _rxByteCount;
@@ -362,13 +367,16 @@ public partial class MobileShellView : UserControl
 
         if (_activePointers.Count >= 2)
         {
-            // Entering two-finger pinch-to-zoom / pan
-            if (_pointerDown && !_trackpadMode && _allowControl)
+            CancelLongPress();
+            // Entering two-finger pinch-to-zoom / pan (or quick two-finger tap = right-click)
+            if (_pointerDown && !_trackpadMode && _allowControl && !_longPressTriggered)
             {
                 await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 1));
             }
             _pointerDown = false;
             _isPinching = true;
+            _twoFingerStartUtc = now;
+            _twoFingerMoved = false;
             var pts = _activePointers.Values.Take(2).ToArray();
             _lastPinchDist = Distance(pts[0], pts[1]);
             _lastPinchMid = Midpoint(pts[0], pts[1]);
@@ -378,6 +386,8 @@ public partial class MobileShellView : UserControl
         if (!_allowControl) return;
         _isPinching = false;
         _pointerDown = true;
+        _longPressTriggered = false;
+        _pressStartPos = pos;
         _lastPointerPos = pos;
         if (!_trackpadMode && TryNormalize(pos, out var nx, out var ny))
         {
@@ -385,6 +395,37 @@ public partial class MobileShellView : UserControl
             await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseMove, _cursorX, _cursorY));
             await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 1));
         }
+        StartLongPressRightClick();
+    }
+
+    private void StartLongPressRightClick()
+    {
+        CancelLongPress();
+        var cts = new System.Threading.CancellationTokenSource();
+        _longPressCts = cts;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(550, cts.Token);
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    if (cts.IsCancellationRequested || !_pointerDown || _isPinching || _longPressTriggered || !_allowControl) return;
+                    _longPressTriggered = true;
+                    if (!_trackpadMode)
+                        await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 1));
+                    await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 2));
+                    await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 2));
+                });
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    private void CancelLongPress()
+    {
+        try { _longPressCts?.Cancel(); _longPressCts?.Dispose(); } catch { }
+        _longPressCts = null;
     }
 
     private async void Canvas_PointerMoved(object? s, PointerEventArgs e)
@@ -399,6 +440,8 @@ public partial class MobileShellView : UserControl
             var pts = _activePointers.Values.Take(2).ToArray();
             var dist = Distance(pts[0], pts[1]);
             var mid = Midpoint(pts[0], pts[1]);
+            if (Math.Abs(dist - _lastPinchDist) > 8 || Distance(mid, _lastPinchMid) > 8)
+                _twoFingerMoved = true;
             if (_lastPinchDist > 10 && dist > 10)
             {
                 _zoom = Math.Clamp(_zoom * (dist / _lastPinchDist), 1.0, 4.0);
@@ -411,7 +454,8 @@ public partial class MobileShellView : UserControl
             return;
         }
 
-        if (!_allowControl || !_pointerDown) return;
+        if (!_allowControl || !_pointerDown || _longPressTriggered) return;
+        if (Distance(pos, _pressStartPos) > 12) CancelLongPress();
         var bounds = CanvasHost.Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
 
@@ -431,13 +475,23 @@ public partial class MobileShellView : UserControl
     private async void Canvas_PointerReleased(object? s, PointerReleasedEventArgs e)
     {
         _activePointers.Remove(e.Pointer.Id);
+        CancelLongPress();
         if (_isPinching)
         {
-            if (_activePointers.Count == 0) _isPinching = false;
+            if (_activePointers.Count == 0)
+            {
+                _isPinching = false;
+                if (!_twoFingerMoved && _allowControl && (DateTimeOffset.UtcNow - _twoFingerStartUtc).TotalMilliseconds < 280)
+                {
+                    await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseDown, _cursorX, _cursorY, 2));
+                    await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseUp, _cursorX, _cursorY, 2));
+                }
+            }
             return;
         }
         if (!_allowControl || !_pointerDown) return;
         _pointerDown = false;
+        if (_longPressTriggered) { _longPressTriggered = false; return; }
         if (_trackpadMode)
         {
             var pos = e.GetPosition(CanvasHost);

@@ -545,6 +545,11 @@ internal static class ServerDashboardHtml
               <input id="maxConnections" type="number" min="16" max="10000" required />
               <span class="field-hint">范围 16 – 10000，默认 512</span>
             </div>
+            <div class="field">
+              <label for="maxRelayKbps">单会话中继带宽上限 (kbps)</label>
+              <input id="maxRelayKbps" type="number" min="0" max="1000000" />
+              <span class="field-hint">0 表示不限速；如小水管 VPS 可设为 2000 – 4000</span>
+            </div>
             <div class="field full">
               <div class="toggle-row">
                 <div>
@@ -739,9 +744,16 @@ async function loadConfig(notify) {
   document.getElementById('stunPort').value = c.stunPort ?? 3478;
   document.getElementById('accessToken').value = c.accessToken || '';
   document.getElementById('maxConnections').value = c.maxConnections || 512;
+  document.getElementById('maxRelayKbps').value = c.maxRelayKbpsPerSession ?? 0;
   document.getElementById('publicHost').value = c.publicHost || '';
   document.getElementById('useTls').checked = !!c.useTlsForShareUrl;
   if (notify) showToast('已重新读取当前生效配置');
+}
+
+let showVirtualNics = false;
+function toggleVirtualNics() {
+  showVirtualNics = !showVirtualNics;
+  refreshStatus();
 }
 
 async function refreshStatus() {
@@ -760,11 +772,19 @@ async function refreshStatus() {
     const eps = Array.isArray(d.clientEndpoints) && d.clientEndpoints.length
       ? d.clientEndpoints
       : [{ kind: 'local', label: '接入地址', url: d.clientWsUrl }];
-    epWrap.innerHTML = eps.map(ep => `<div class="endpoint-box">
-      <span class="ep-tag ${esc(ep.kind)}">${esc(ep.label)}</span>
+    const primaryEps = eps.filter(e => e.kind !== 'virtual');
+    const virtualEps = eps.filter(e => e.kind === 'virtual');
+    const renderEp = ep => `<div class="endpoint-box">
+      <span class="ep-tag ${esc(ep.kind === 'virtual' ? 'local' : ep.kind)}">${esc(ep.label)}</span>
       <div class="endpoint-url">${esc(ep.url)}</div>
       <button class="btn primary sm" onclick="copyText('${esc(ep.url).replace(/'/g, "\\'")}')">复制</button>
-    </div>`).join('');
+    </div>`;
+    let epHtml = primaryEps.map(renderEp).join('');
+    if (virtualEps.length) {
+      epHtml += `<button type="button" class="btn sm" style="align-self:flex-start;margin-top:2px" onclick="toggleVirtualNics()">${showVirtualNics ? '收起' : '展开'}虚拟网卡 / 代理地址 (${virtualEps.length})</button>`;
+      if (showVirtualNics) epHtml += virtualEps.map(renderEp).join('');
+    }
+    epWrap.innerHTML = epHtml;
     document.getElementById('cfgPath').textContent = d.configPath;
     document.getElementById('openWarn').style.display = d.tokenEnabled ? 'none' : 'flex';
     document.getElementById('logoutBtn').style.display = d.tokenEnabled ? 'inline-flex' : 'none';
@@ -820,6 +840,7 @@ async function saveConfig(e) {
     stunPort: parseInt(document.getElementById('stunPort').value || '0', 10),
     accessToken: document.getElementById('accessToken').value.trim(),
     maxConnections: parseInt(document.getElementById('maxConnections').value, 10),
+    maxRelayKbpsPerSession: parseInt(document.getElementById('maxRelayKbps').value || '0', 10),
     publicHost: document.getElementById('publicHost').value.trim(),
     useTlsForShareUrl: document.getElementById('useTls').checked
   };

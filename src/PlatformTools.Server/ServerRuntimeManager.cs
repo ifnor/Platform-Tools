@@ -73,6 +73,7 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
         }
         var bindAddr = _config.ResolveBindAddress();
         var server = new RemoteSignalingServer(_config.AccessToken);
+        server.SetMaxRelayKbpsPerSession(_config.MaxRelayKbpsPerSession);
         await server.StartAsync(bindAddr, _config.Port, ct, _config.MaxConnections, app =>
         {
             if (_config.EnableWebUi)
@@ -214,8 +215,9 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
             _config = updated.Clone();
             _config.Save(_configPath);
 
-            // Immediately hot-apply access token without dropping connections
+            // Immediately hot-apply access token and per-session relay cap without dropping connections
             _signaling?.SetAccessToken(_config.AccessToken);
+            _signaling?.SetMaxRelayKbpsPerSession(_config.MaxRelayKbpsPerSession);
 
             if (needsStunRestart && !needsListenerRestart)
                 await RestartStunCoreAsync();
@@ -286,8 +288,9 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
         if (!string.IsNullOrWhiteSpace(pubV4))
             Add("public", "公网 IPv4", $"ws://{pubV4}:{port}/ws{tokenSuffix}");
 
-        // 3. Network interface LAN IPv4 & Global Unicast IPv6
+        // 3. Network interface LAN IPv4 & Global Unicast IPv6 (split physical vs virtual/proxy adapters)
         var lanV4 = new List<(string Name, string Ip)>();
+        var virtualV4 = new List<(string Name, string Ip)>();
         var pubV6 = new List<(string Name, string Ip)>();
         try
         {
@@ -301,7 +304,10 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
                     if (addr.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addr))
                     {
                         var ip = addr.ToString();
-                        if (!ip.StartsWith("169.254.", StringComparison.Ordinal))
+                        if (ip.StartsWith("169.254.", StringComparison.Ordinal)) continue;
+                        if (IsVirtualOrProxyInterface(ni.Name, ni.Description, ip))
+                            virtualV4.Add((ni.Name, ip));
+                        else
                             lanV4.Add((ni.Name, ip));
                     }
                     else if (addr.AddressFamily == AddressFamily.InterNetworkV6 && LanDirectTransport.IsGlobalUnicastIpv6(addr))
@@ -318,10 +324,24 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
             Add("public", $"公网 IPv6 · {name}", $"ws://[{ip}]:{port}/ws{tokenSuffix}");
         foreach (var (name, ip) in lanV4)
             Add("lan", $"局域网 · {name}", $"ws://{ip}:{port}/ws{tokenSuffix}");
+        foreach (var (name, ip) in virtualV4)
+            Add("virtual", $"虚拟网卡 · {name}", $"ws://{ip}:{port}/ws{tokenSuffix}");
 
         // 4. Loopback fallback
         Add("local", "仅本机", $"ws://127.0.0.1:{port}/ws{tokenSuffix}");
         return list.ToArray();
+    }
+
+    internal static bool IsVirtualOrProxyInterface(string name, string description, string ip)
+    {
+        if (ip.StartsWith("198.18.", StringComparison.Ordinal) || ip.StartsWith("198.19.", StringComparison.Ordinal))
+            return true;
+        var combined = $"{name} {description}";
+        string[] markers = ["vEthernet", "WSL", "Hyper-V", "Docker", "VMware", "VirtualBox", "Loopback", "TUN", "TAP", "Clash", "Mihomo", "Meta", "sing-box", "Wintun", "ZeroTier"];
+        foreach (var m in markers)
+            if (combined.Contains(m, StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
     }
 
     private static string FormatHost(string addr) =>

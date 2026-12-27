@@ -35,6 +35,7 @@ public sealed record SignalingServerSnapshot(
 public sealed class RemoteSignalingServer : IAsyncDisposable
 {
     private string? _accessToken;
+    private long _maxRelayBytesPerSecond;
     private long _totalRelayedBytes;
     private WebApplication? _app;
     private readonly ConcurrentDictionary<string, RegisteredDevice> _devices = new(StringComparer.OrdinalIgnoreCase);
@@ -49,6 +50,15 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
 
     public void SetAccessToken(string? accessToken) =>
         Volatile.Write(ref _accessToken, string.IsNullOrWhiteSpace(accessToken) ? null : accessToken.Trim());
+
+    /// <summary>
+    /// Sets per-session binary relay bandwidth cap in kbps (0 = unlimited). Takes effect immediately.
+    /// </summary>
+    public void SetMaxRelayKbpsPerSession(int maxKbps)
+    {
+        var bytesPerSec = maxKbps <= 0 ? 0L : Math.Clamp(maxKbps, 64, 1_000_000) * 125L;
+        Volatile.Write(ref _maxRelayBytesPerSecond, bytesPerSec);
+    }
 
     public int BoundPort { get; private set; }
     public int DeviceCount => _devices.Count;
@@ -110,6 +120,8 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         public string? ResumeToken { get; set; }
         public int CandidateCount;
         public long RelayedBytes;
+        public long WindowStartTickMs;
+        public long WindowRelayedBytes;
     }
 
     private sealed class FailedAttemptTracker
@@ -512,6 +524,25 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         if (sender.DeviceId != session.HostDeviceId && sender.DeviceId != session.ControllerDeviceId) return;
         var peerId = sender.DeviceId == session.HostDeviceId ? session.ControllerDeviceId : session.HostDeviceId;
         if (!_devices.TryGetValue(peerId, out var peer) || peer.Socket.State != WebSocketState.Open) return;
+
+        // Optional per-session relay bandwidth throttle (drops excess video frames gracefully)
+        var maxBps = Volatile.Read(ref _maxRelayBytesPerSecond);
+        if (maxBps > 0 && frameBytes.Length > 1024)
+        {
+            var nowTick = Environment.TickCount64;
+            lock (session)
+            {
+                if (nowTick - session.WindowStartTickMs >= 1000)
+                {
+                    session.WindowStartTickMs = nowTick;
+                    session.WindowRelayedBytes = 0;
+                }
+                if (session.WindowRelayedBytes + frameBytes.Length > maxBps)
+                    return;
+                session.WindowRelayedBytes += frameBytes.Length;
+            }
+        }
+
         await peer.SendGate.WaitAsync(ct);
         try
         {

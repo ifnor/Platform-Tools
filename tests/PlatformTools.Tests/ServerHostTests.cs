@@ -205,4 +205,14 @@ public sealed class ServerHostTests
         Assert.True(ok.Ok);
         Assert.True(ok.RttMs >= 1);
     }
+
+    [Fact]
+    public void ServerRuntimeManager_ClassifiesVirtualAndProxyInterfaces()
+    {
+        Assert.True(ServerRuntimeManager.IsVirtualOrProxyInterface("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter", "172.27.96.1"));
+        Assert.True(ServerRuntimeManager.IsVirtualOrProxyInterface("水牛云", "Wintun Userspace Tunnel", "198.18.0.1"));
+        Assert.True(ServerRuntimeManager.IsVirtualOrProxyInterface("docker0", "Docker Bridge", "172.17.0.1"));
+        Assert.False(ServerRuntimeManager.IsVirtualOrProxyInterface("WLAN", "Intel Wi-Fi 6E AX211", "192.168.31.176"));
+        Assert.False(ServerRuntimeManager.IsVirtualOrProxyInterface("eth0", "VirtIO Network Device", "10.0.0.5"));
+    }
 }

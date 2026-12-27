@@ -619,21 +619,59 @@ public partial class RemoteControlView : UserControl
         _ = Task.Run(async () =>
         {
             var sw = new System.Diagnostics.Stopwatch();
+            var lastMotionUtc = DateTimeOffset.MinValue;
+            var needsCrispRefresh = false;
             while (!ct.IsCancellationRequested && _client.Session is { IsAuthenticated: true, IsRevoked: false } session)
             {
                 try
                 {
                     sw.Restart();
-                    var maxWidth = _client.ActivePathMode == ConnectionPathMode.Direct
-                        ? 2560
-                        : (session.Permissions.BitrateKbps >= 4000 ? 1920 : 1280);
+                    var isDirect = _client.ActivePathMode == ConnectionPathMode.Direct;
+                    var now = DateTimeOffset.UtcNow;
+                    var settlingCrisp = !isDirect && needsCrispRefresh && (now - lastMotionUtc).TotalMilliseconds >= 450;
+
+                    int maxWidth;
+                    if (isDirect)
+                        maxWidth = 2560;
+                    else if (settlingCrisp)
+                        maxWidth = 1920;
+                    else if (_client.RttMs > 250)
+                        maxWidth = 1024;
+                    else
+                        maxWidth = session.Permissions.BitrateKbps >= 4000 ? 1600 : 1280;
+
                     var frame = _capture.CaptureMonitor(_selectedMonitorIndex, maxWidth);
-                    if (_changeDetector.ShouldSend(frame.BgraPixels, TimeSpan.FromSeconds(3)) && session.TryAcceptFrame(frame))
+                    var changed = _changeDetector.ShouldSend(frame.BgraPixels, TimeSpan.FromSeconds(3));
+                    if ((changed || settlingCrisp) && session.TryAcceptFrame(frame))
                     {
                         var dirtyTiles = _dirtyDetector.CountDirtyTiles(frame.BgraPixels, frame.Width, frame.Height);
-                        var tileBoost = dirtyTiles is > 0 and <= 8 ? 5 : 0; // Crisp text when only a small region changed
-                        var directBoost = _client.ActivePathMode == ConnectionPathMode.Direct ? 8 : 0;
-                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, _client.AdaptiveQualityOffset + tileBoost + directBoost);
+                        int qualityOffset;
+                        if (isDirect)
+                        {
+                            var tileBoost = dirtyTiles is > 0 and <= 8 ? 5 : 0;
+                            qualityOffset = _client.AdaptiveQualityOffset + tileBoost + 8;
+                            needsCrispRefresh = false;
+                        }
+                        else if (settlingCrisp && !changed)
+                        {
+                            // Screen settled after motion: send one razor-sharp frame so text is crisp
+                            qualityOffset = 12;
+                            needsCrispRefresh = false;
+                        }
+                        else if (dirtyTiles > 6)
+                        {
+                            // Active motion on relay: favor low payload size for snappy FPS
+                            lastMotionUtc = now;
+                            needsCrispRefresh = true;
+                            qualityOffset = _client.AdaptiveQualityOffset - 10;
+                        }
+                        else
+                        {
+                            var tileBoost = dirtyTiles is > 0 and <= 4 ? 4 : 0;
+                            qualityOffset = _client.AdaptiveQualityOffset + tileBoost;
+                        }
+
+                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, qualityOffset);
                         await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
                     }
                     var targetIntervalMs = Math.Max(16, 1000 / Math.Max(1, session.Permissions.TargetFps));

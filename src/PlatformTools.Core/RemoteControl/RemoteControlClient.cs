@@ -363,8 +363,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
     {
         if (Session is not { IsAuthenticated: true, IsRevoked: false } session) return;
 
-        // Backpressure: allow 3 in-flight frames on Direct P2P (2 on relay), dropping stale frames otherwise.
-        var maxInFlight = ActivePathMode == ConnectionPathMode.Direct ? 3 : 2;
+        // Backpressure: allow 3 in-flight frames on Direct P2P or low-RTT domestic relay (<150ms), 2 on high-RTT relay.
+        var maxInFlight = ActivePathMode == ConnectionPathMode.Direct || (RttMs > 0 && RttMs < 150) ? 3 : 2;
         if (Volatile.Read(ref _inFlightFrames) >= maxInFlight)
         {
             if (DateTimeOffset.UtcNow - _lastFrameSentAt < TimeSpan.FromSeconds(1.5))
@@ -798,7 +798,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
             RttMs = Math.Max(1, (int)(DateTimeOffset.UtcNow - sent).TotalMilliseconds);
             AdaptiveQualityOffset = ActivePathMode == ConnectionPathMode.Direct
                 ? 10
-                : (RttMs > 300 ? -12 : RttMs > 180 ? -6 : 0);
+                : (RttMs > 350 ? -18 : RttMs > 220 ? -12 : RttMs > 120 ? -6 : 0);
             TelemetryUpdated?.Invoke(this, (ActivePathMode, RttMs));
         }
         if (_sentAt.Count > 32)
