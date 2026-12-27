@@ -58,14 +58,7 @@ public partial class MobileShellView : UserControl
         DeviceIdText.Text = _client.DeviceId;
         AppVersionText.Text = $"Platform Tools Android · v{AndroidAppUpdater.CurrentVersion} · E2EE + P2P";
         FtpRootBox.Text = ResolveDefaultFtpDirectory();
-        var savedUrl = AppSettingsService.Current.Settings.CustomSignalingUrl;
-        if (!string.IsNullOrWhiteSpace(savedUrl)) SignalingUrlBox.Text = savedUrl;
-        var savedStun = AppSettingsService.Current.Settings.CustomStunServer;
-        if (!string.IsNullOrWhiteSpace(savedStun))
-        {
-            CustomStunBox.Text = savedStun;
-            _client.CustomStunServer = savedStun.Trim();
-        }
+        LoadMobileRemoteSettings();
         AttachedToVisualTree += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets)
@@ -180,18 +173,47 @@ public partial class MobileShellView : UserControl
             var url = (SignalingUrlBox.Text ?? "").Trim();
             var stun = (CustomStunBox.Text ?? "").Trim();
             _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
-            if (!string.IsNullOrWhiteSpace(url))
-            {
-                var settings = AppSettingsService.Current.Settings;
-                settings.CustomSignalingUrl = url;
-                settings.CustomStunServer = stun;
-                AppSettingsService.Current.Save();
-            }
+            SaveMobileRemoteSettings(url, stun);
             var pass = string.IsNullOrWhiteSpace(UnattendedPassBox.Text) ? null : UnattendedPassBox.Text.Trim();
             RemoteStatusText.Text = "正在连接信令服务…";
             await _client.RequestPairingAsync(url, raw, new RemoteSessionPermissions(AllowControl: true), pass);
         }
         catch (Exception ex) { RemoteStatusText.Text = ex.Message; }
+    }
+
+    private static string MobileSettingsPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "mobile-remote-settings.json");
+
+    private void LoadMobileRemoteSettings()
+    {
+        try
+        {
+            if (!File.Exists(MobileSettingsPath)) return;
+            using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(MobileSettingsPath));
+            if (doc.RootElement.TryGetProperty("signalingUrl", out var u) && !string.IsNullOrWhiteSpace(u.GetString()))
+                SignalingUrlBox.Text = u.GetString();
+            if (doc.RootElement.TryGetProperty("customStun", out var s) && !string.IsNullOrWhiteSpace(s.GetString()))
+            {
+                CustomStunBox.Text = s.GetString();
+                _client.CustomStunServer = s.GetString()!.Trim();
+            }
+        }
+        catch { }
+    }
+
+    private static void SaveMobileRemoteSettings(string url, string stun)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(url)) return;
+            var json = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string>
+            {
+                ["signalingUrl"] = url,
+                ["customStun"] = stun
+            });
+            File.WriteAllText(MobileSettingsPath, json);
+        }
+        catch { }
     }
 
     private async void StopRemote_Click(object? s, RoutedEventArgs e)
