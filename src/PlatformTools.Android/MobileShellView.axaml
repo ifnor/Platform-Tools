@@ -295,6 +295,8 @@
               <Button x:Name="TouchModeToggleBtn" Classes="keypill" Content="直触" Click="ToggleTouchMode_Click"/>
               <Button x:Name="ZoomResetBtn" Classes="keypill" Content="100%" Click="ResetZoom_Click"/>
               <Button Classes="keypill" Content="键盘" Click="ToggleIme_Click"/>
+              <Button Classes="keypill" Content="剪贴板" Click="SyncClipboard_Click"/>
+              <Button Classes="keypill" Content="传文件" Click="SendFile_Click"/>
               <Button Classes="keypill" Content="右键" Click="RightClick_Click"/>
               <Button Classes="keypill" Content="滚轮↑" Click="WheelUp_Click"/>
               <Button Classes="keypill" Content="滚轮↓" Click="WheelDown_Click"/>

@@ -34,6 +34,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
     private UdpHolePunchTransport? _udpP2p;
     private string[]? _pendingPeerUdpCandidates;
     private bool _peerSupportsDirectControl;
+    public bool PeerSupportsDeltaFrames { get; private set; }
     private RemoteSessionPermissions _pendingPermissions = new();
     private string? _peerIdentityPublicKey;
     private string? _lastSignalingUrl;
@@ -373,9 +374,9 @@ public sealed class RemoteControlClient : IAsyncDisposable
         }
 
         var seq = Interlocked.Increment(ref _nextSeq);
-        byte flags = string.Equals(encoding, "jpeg", StringComparison.OrdinalIgnoreCase)
-            ? RemoteBinaryFrame.FlagJpeg
-            : (byte)0;
+        byte flags = string.Equals(encoding, "jpeg-rect", StringComparison.OrdinalIgnoreCase)
+            ? (byte)(RemoteBinaryFrame.FlagJpeg | RemoteBinaryFrame.FlagDeltaRect)
+            : (string.Equals(encoding, "jpeg", StringComparison.OrdinalIgnoreCase) ? RemoteBinaryFrame.FlagJpeg : (byte)0);
 
         var wirePayload = payload;
         if (_cipher is { IsReady: true } cipher)
@@ -502,6 +503,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
         _nextSeq = 0;
         _sentAt.Clear();
         _peerSupportsDirectControl = false;
+        PeerSupportsDeltaFrames = false;
         RttMs = 0;
         AdaptiveQualityOffset = 0;
         ActivePathMode = ConnectionPathMode.Relayed;
@@ -517,7 +519,8 @@ public sealed class RemoteControlClient : IAsyncDisposable
             SessionId = sessionId,
             EphemeralPublicKey = _cipher.EphemeralPublicKeyBase64,
             EphemeralSignature = _cipher.SignEphemeralKey(_identity, sessionId),
-            DirectControlSupported = true
+            DirectControlSupported = true,
+            DeltaFramesSupported = true
         }, ct);
     }
 
@@ -751,7 +754,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
             catch { return; }
         }
 
-        var encoding = frame.IsJpeg ? "jpeg" : "bgra-gzip";
+        var encoding = frame.IsDeltaRect ? "jpeg-rect" : (frame.IsJpeg ? "jpeg" : "bgra-gzip");
         var gateFrame = new RemoteScreenFrame(frame.Width, frame.Height, payload, DateTimeOffset.UtcNow);
         if (Session.TryAcceptFrame(gateFrame))
             FrameReceived?.Invoke(this, new EncodedRemoteFrame(frame.Width, frame.Height, encoding, payload));
@@ -917,6 +920,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                 _cipher ??= new RemoteSessionCipher();
                 _cipher.DeriveSharedKey(msg.EphemeralPublicKey, Session.SessionId);
                 if (msg.DirectControlSupported) _peerSupportsDirectControl = true;
+                if (msg.DeltaFramesSupported) PeerSupportsDeltaFrames = true;
                 E2eeReady?.Invoke(this, EventArgs.Empty);
                 StateChanged?.Invoke(this, EventArgs.Empty);
                 break;

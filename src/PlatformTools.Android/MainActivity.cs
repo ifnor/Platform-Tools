@@ -34,6 +34,7 @@ namespace PlatformTools.Android;
 public sealed class MainActivity : AvaloniaMainActivity
 {
     public static event EventHandler<byte[]>? PtlinkBytesReceived;
+    public static event EventHandler? AppResumed;
     private static MainActivity? _current;
 
     protected override void OnCreate(Bundle? savedInstanceState)
@@ -45,6 +46,12 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (Window is { } win)
             WindowCompat.SetDecorFitsSystemWindows(win, false);
         TryDispatchIntent(Intent);
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        AppResumed?.Invoke(this, EventArgs.Empty);
     }
 
     public static void SetImmersiveFullscreen(bool enabled)

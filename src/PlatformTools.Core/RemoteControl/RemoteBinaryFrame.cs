@@ -13,12 +13,14 @@ public static class RemoteBinaryFrame
 {
     public const byte FlagJpeg = 0x01;
     public const byte FlagEncrypted = 0x02;
+    public const byte FlagDeltaRect = 0x04;
     private static readonly byte[] Magic = "PTMF"u8.ToArray();
 
     public sealed record ParsedFrame(string SessionId, int Width, int Height, byte Flags, uint Sequence, byte[] Payload)
     {
         public bool IsJpeg => (Flags & FlagJpeg) != 0;
         public bool IsEncrypted => (Flags & FlagEncrypted) != 0;
+        public bool IsDeltaRect => (Flags & FlagDeltaRect) != 0;
     }
 
     public static byte[] Pack(string sessionId, int width, int height, byte flags, uint sequence, ReadOnlySpan<byte> payload)
@@ -102,6 +104,31 @@ public static class RemoteBinaryFrame
         inputJson = Encoding.UTF8.GetString(packet[4..]);
         return true;
     }
+
+    public static byte[] PackDeltaRectPayload(int x, int y, int width, int height, ReadOnlySpan<byte> jpegBytes)
+    {
+        var buf = new byte[16 + jpegBytes.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(0, 4), x);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(4, 4), y);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(8, 4), width);
+        BinaryPrimitives.WriteInt32LittleEndian(buf.AsSpan(12, 4), height);
+        jpegBytes.CopyTo(buf.AsSpan(16));
+        return buf;
+    }
+
+    public static bool TryUnpackDeltaRectPayload(ReadOnlySpan<byte> payload, out int x, out int y, out int width, out int height, out byte[] jpegBytes)
+    {
+        x = y = width = height = 0;
+        jpegBytes = [];
+        if (payload.Length <= 16) return false;
+        x = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(0, 4));
+        y = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(4, 4));
+        width = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(8, 4));
+        height = BinaryPrimitives.ReadInt32LittleEndian(payload.Slice(12, 4));
+        if (x < 0 || y < 0 || width <= 0 || height <= 0) return false;
+        jpegBytes = payload[16..].ToArray();
+        return true;
+    }
 }
 
 /// <summary>
@@ -151,14 +178,24 @@ public sealed class DirtyRegionDetector
     private int _lastWidth;
     private int _lastHeight;
 
-    public int CountDirtyTiles(ReadOnlySpan<byte> bgraPixels, int width, int height)
+    public readonly record struct DirtyRegionResult(int DirtyTiles, int X, int Y, int Width, int Height, bool IsFullFrame);
+
+    public int CountDirtyTiles(ReadOnlySpan<byte> bgraPixels, int width, int height) =>
+        InspectDirtyRegion(bgraPixels, width, height).DirtyTiles;
+
+    public DirtyRegionResult InspectDirtyRegion(ReadOnlySpan<byte> bgraPixels, int width, int height)
     {
-        if (width <= 0 || height <= 0 || bgraPixels.Length < width * height * 4) return 0;
+        if (width <= 0 || height <= 0 || bgraPixels.Length < width * height * 4)
+            return new DirtyRegionResult(0, 0, 0, 0, 0, true);
         var fullReset = width != _lastWidth || height != _lastHeight;
         _lastWidth = width;
         _lastHeight = height;
 
         var dirty = 0;
+        var minX = width;
+        var minY = height;
+        var maxX = 0;
+        var maxY = 0;
         var tileW = Math.Max(1, width / GridCols);
         var tileH = Math.Max(1, height / GridRows);
         var stride = width * 4;
@@ -191,10 +228,21 @@ public sealed class DirtyRegionDetector
                 {
                     _tileHashes[slot] = h;
                     dirty++;
+                    if (x0 < minX) minX = x0;
+                    if (y0 < minY) minY = y0;
+                    if (x1 > maxX) maxX = x1;
+                    if (y1 > maxY) maxY = y1;
                 }
             }
         }
-        return dirty;
+        if (dirty == 0)
+            return new DirtyRegionResult(0, 0, 0, 0, 0, false);
+
+        var rw = Math.Max(1, maxX - minX);
+        var rh = Math.Max(1, maxY - minY);
+        var areaRatio = (double)(rw * (long)rh) / (width * (long)height);
+        var isFull = fullReset || dirty >= 36 || areaRatio > 0.65;
+        return new DirtyRegionResult(dirty, isFull ? 0 : minX, isFull ? 0 : minY, isFull ? width : rw, isFull ? height : rh, isFull);
     }
 
     public void Reset()

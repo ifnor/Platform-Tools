@@ -26,6 +26,7 @@ public partial class RemoteViewerWindow : Window
     private bool _nativeScale;
     private WindowState _restoreState = WindowState.Normal;
     private WriteableBitmap? _reusableBgra;
+    private SkiaSharp.SKBitmap? _compositeCanvas;
     private Bitmap? _currentDecodedBitmap;
     private EncodedRemoteFrame? _lastFrame;
     private DateTimeOffset _statsWindowStart = DateTimeOffset.UtcNow;
@@ -118,12 +119,30 @@ public partial class RemoteViewerWindow : Window
         _lastFrame = encoded;
         if (string.Equals(encoded.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
         {
-            using var ms = new MemoryStream(encoded.Payload, writable: false);
-            var next = new Bitmap(ms);
-            var old = _currentDecodedBitmap;
-            _currentDecodedBitmap = next;
-            FrameImage.Source = next;
-            old?.Dispose();
+            using var decoded = SkiaSharp.SKBitmap.Decode(encoded.Payload);
+            if (decoded is not null)
+            {
+                EnsureCompositeCanvas(decoded.Width, decoded.Height);
+                using (var canvas = new SkiaSharp.SKCanvas(_compositeCanvas!))
+                    canvas.DrawBitmap(decoded, 0, 0);
+                BlitCompositeToWriteableBitmap();
+            }
+        }
+        else if (string.Equals(encoded.Encoding, "jpeg-rect", StringComparison.OrdinalIgnoreCase))
+        {
+            if (_compositeCanvas is not null &&
+                _compositeCanvas.Width == encoded.Width &&
+                _compositeCanvas.Height == encoded.Height &&
+                RemoteBinaryFrame.TryUnpackDeltaRectPayload(encoded.Payload, out var rx, out var ry, out _, out _, out var patchJpeg))
+            {
+                using var patch = SkiaSharp.SKBitmap.Decode(patchJpeg);
+                if (patch is not null)
+                {
+                    using (var canvas = new SkiaSharp.SKCanvas(_compositeCanvas))
+                        canvas.DrawBitmap(patch, rx, ry);
+                    BlitCompositeToWriteableBitmap();
+                }
+            }
         }
         else
         {
@@ -147,6 +166,33 @@ public partial class RemoteViewerWindow : Window
             _statsWindowStart = DateTimeOffset.UtcNow;
             RefreshTelemetryBadge();
         }
+    }
+
+    private void EnsureCompositeCanvas(int width, int height)
+    {
+        if (_compositeCanvas is not null && _compositeCanvas.Width == width && _compositeCanvas.Height == height)
+            return;
+        _compositeCanvas?.Dispose();
+        _compositeCanvas = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+    }
+
+    private void BlitCompositeToWriteableBitmap()
+    {
+        if (_compositeCanvas is null) return;
+        var w = _compositeCanvas.Width;
+        var h = _compositeCanvas.Height;
+        if (_reusableBgra is null || _reusableBgra.PixelSize.Width != w || _reusableBgra.PixelSize.Height != h)
+        {
+            _reusableBgra?.Dispose();
+            _reusableBgra = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            FrameImage.Source = _reusableBgra;
+        }
+        using (var fb = _reusableBgra.Lock())
+        {
+            var bytes = _compositeCanvas.Bytes;
+            Marshal.Copy(bytes, 0, fb.Address, Math.Min(bytes.Length, fb.RowBytes * fb.Size.Height));
+        }
+        FrameImage.InvalidateVisual();
     }
 
     private void RenderBgraPixels(int width, int height, byte[] bgra)

@@ -620,6 +620,9 @@ public partial class RemoteControlView : UserControl
         {
             var sw = new System.Diagnostics.Stopwatch();
             var lastMotionUtc = DateTimeOffset.MinValue;
+            var lastFullFrameUtc = DateTimeOffset.MinValue;
+            var lastSentWidth = 0;
+            var lastSentHeight = 0;
             var needsCrispRefresh = false;
             while (!ct.IsCancellationRequested && _client.Session is { IsAuthenticated: true, IsRevoked: false } session)
             {
@@ -644,7 +647,8 @@ public partial class RemoteControlView : UserControl
                     var changed = _changeDetector.ShouldSend(frame.BgraPixels, TimeSpan.FromSeconds(3));
                     if ((changed || settlingCrisp) && session.TryAcceptFrame(frame))
                     {
-                        var dirtyTiles = _dirtyDetector.CountDirtyTiles(frame.BgraPixels, frame.Width, frame.Height);
+                        var region = _dirtyDetector.InspectDirtyRegion(frame.BgraPixels, frame.Width, frame.Height);
+                        var dirtyTiles = region.DirtyTiles;
                         int qualityOffset;
                         if (isDirect)
                         {
@@ -654,13 +658,11 @@ public partial class RemoteControlView : UserControl
                         }
                         else if (settlingCrisp && !changed)
                         {
-                            // Screen settled after motion: send one razor-sharp frame so text is crisp
                             qualityOffset = 12;
                             needsCrispRefresh = false;
                         }
                         else if (dirtyTiles > 6)
                         {
-                            // Active motion on relay: favor low payload size for snappy FPS
                             lastMotionUtc = now;
                             needsCrispRefresh = true;
                             qualityOffset = _client.AdaptiveQualityOffset - 10;
@@ -671,7 +673,24 @@ public partial class RemoteControlView : UserControl
                             qualityOffset = _client.AdaptiveQualityOffset + tileBoost;
                         }
 
-                        var (encoding, payload) = RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, qualityOffset);
+                        var needFullKeyframe =
+                            region.IsFullFrame ||
+                            !_client.PeerSupportsDeltaFrames ||
+                            settlingCrisp ||
+                            frame.Width != lastSentWidth ||
+                            frame.Height != lastSentHeight ||
+                            (now - lastFullFrameUtc).TotalSeconds >= 5;
+
+                        (string encoding, byte[] payload) = needFullKeyframe
+                            ? RemoteFrameEncoder.Encode(frame, session.Permissions.BitrateKbps, qualityOffset)
+                            : RemoteFrameEncoder.EncodeRect(frame, region.X, region.Y, region.Width, region.Height, session.Permissions.BitrateKbps, qualityOffset);
+
+                        if (encoding == "jpeg" || encoding == "bgra-gzip")
+                        {
+                            lastFullFrameUtc = now;
+                            lastSentWidth = frame.Width;
+                            lastSentHeight = frame.Height;
+                        }
                         await _client.SendEncodedFrameAsync(frame.Width, frame.Height, encoding, payload, ct);
                     }
                     var targetIntervalMs = Math.Max(16, 1000 / Math.Max(1, session.Permissions.TargetFps));

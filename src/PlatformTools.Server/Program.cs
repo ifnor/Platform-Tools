@@ -36,6 +36,9 @@ internal static class Program
         }
 
         var configPath = options.ConfigPath ?? ServerConfig.DefaultPath;
+        if (options.UninstallService)
+            return ServiceInstaller.Uninstall();
+
         var loaded = ServerConfig.Load(configPath);
         var effective = options.MergeInto(loaded);
         try
@@ -48,6 +51,12 @@ internal static class Program
         {
             Console.Error.WriteLine($"Invalid configuration: {ex.Message}");
             return 2;
+        }
+
+        if (options.InstallService)
+        {
+            effective.Save(configPath);
+            return ServiceInstaller.Install(configPath);
         }
 
         using var shutdown = new CancellationTokenSource();
@@ -116,6 +125,8 @@ Options:
   --no-stun             Disable the built-in STUN UDP responder
   --no-ui               Disable the built-in Web Management Dashboard UI
   --token <secret>      Require access token on /ws & Web UI (env: PT_SERVER_TOKEN)
+  --install-service     Install PlatformTools.Server as a startup background service (Win/Linux/macOS)
+  --uninstall-service   Remove the installed startup background service
   -v, --version         Print version and exit
   -h, --help            Show this help message
 

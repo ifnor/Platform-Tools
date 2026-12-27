@@ -16,7 +16,9 @@ internal sealed record ServerOptions(
     bool HasPortOverride = false,
     bool HasStunOverride = false,
     bool HasTokenOverride = false,
-    bool HasWebUiOverride = false)
+    bool HasWebUiOverride = false,
+    bool InstallService = false,
+    bool UninstallService = false)
 {
     public const int DefaultPort = 9090;
     public const int DefaultStunPort = 3478;
@@ -37,6 +39,8 @@ internal sealed record ServerOptions(
         var hasWebUi = false;
         var showHelp = false;
         var showVersion = false;
+        var installService = false;
+        var uninstallService = false;
         var configPath = NormalizeToken(getEnv("PT_SERVER_CONFIG"));
 
         var envHost = getEnv("PT_SERVER_HOST");
@@ -71,6 +75,12 @@ internal sealed record ServerOptions(
                 case "--no-ui":
                     enableWebUi = false;
                     hasWebUi = true;
+                    break;
+                case "--install-service":
+                    installService = true;
+                    break;
+                case "--uninstall-service":
+                    uninstallService = true;
                     break;
                 case "--config":
                 {
@@ -125,7 +135,8 @@ internal sealed record ServerOptions(
 
         return new ServerOptions(
             bindAddress, port, stunPort, enableStun, token, showHelp, showVersion,
-            configPath, enableWebUi, hasBind, hasPort, hasStun, hasToken, hasWebUi);
+            configPath, enableWebUi, hasBind, hasPort, hasStun, hasToken, hasWebUi,
+            installService, uninstallService);
     }
 
     public ServerConfig MergeInto(ServerConfig baseConfig)

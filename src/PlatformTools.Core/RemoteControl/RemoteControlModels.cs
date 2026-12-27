@@ -159,4 +159,5 @@ public sealed record SignalingMessage
     public int AudioChannels { get; init; }
     public bool PermanentPairing { get; init; }
     public bool DirectControlSupported { get; init; }
+    public bool DeltaFramesSupported { get; init; }
 }

@@ -28,6 +28,7 @@ public partial class MobileShellView : UserControl
     private AndroidReleaseInfo? _availableRelease;
     private Bitmap? _decodedBitmap;
     private WriteableBitmap? _reusableBgra;
+    private SkiaSharp.SKBitmap? _compositeCanvas;
     private int _frameWidth = 1280;
     private int _frameHeight = 720;
     private bool _allowControl = true;
@@ -111,6 +112,29 @@ public partial class MobileShellView : UserControl
             ViewerTelemetryText.Text = $"{e2ee}{_client.ActivePathDetail}";
         });
         _client.FrameReceived += (_, frame) => OnFrameReceivedBackground(frame);
+        _client.ClipboardReceived += (_, text) => Dispatcher.UIThread.Post(async () =>
+        {
+            try
+            {
+                if (TopLevel.GetTopLevel(this)?.Clipboard is { } cb)
+                {
+                    await cb.SetTextAsync(text);
+                    ViewerMetricsText.Text = "已收到电脑剪贴板（E2EE）";
+                }
+            }
+            catch { }
+        });
+        _client.FileReceived += (_, info) => Dispatcher.UIThread.Post(() =>
+        {
+            ViewerMetricsText.Text = $"已收到文件：{info.FileName}";
+            RemoteStatusText.Text = $"已收到加密文件：{info.FileName} → {info.SavedPath}";
+        });
+        _client.FileReceiveDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "ReceivedFiles");
+        MainActivity.AppResumed += (_, _) =>
+        {
+            if (_client.HasActiveSession)
+                _ = Task.Run(async () => { try { await _client.ResumeSessionAsync(); } catch { } });
+        };
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             _statsTimer.Stop();
@@ -269,35 +293,38 @@ public partial class MobileShellView : UserControl
                 {
                     if (string.Equals(nextFrame.Encoding, "jpeg", StringComparison.OrdinalIgnoreCase))
                     {
-                        using var ms = new MemoryStream(nextFrame.Payload, writable: false);
-                        var bmp = new Bitmap(ms);
-                        Dispatcher.UIThread.Post(() =>
+                        using var decoded = SkiaSharp.SKBitmap.Decode(nextFrame.Payload);
+                        if (decoded is not null)
                         {
-                            _frameWidth = Math.Max(1, nextFrame.Width);
-                            _frameHeight = Math.Max(1, nextFrame.Height);
-                            var old = _decodedBitmap;
-                            _decodedBitmap = bmp;
-                            RemoteCanvas.Source = bmp;
-                            old?.Dispose();
-                        });
+                            var bgra = CompositeFullFrameOffUi(decoded);
+                            var w = decoded.Width;
+                            var h = decoded.Height;
+                            Dispatcher.UIThread.Post(() => BlitBgraToCanvas(w, h, bgra));
+                        }
+                    }
+                    else if (string.Equals(nextFrame.Encoding, "jpeg-rect", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (RemoteBinaryFrame.TryUnpackDeltaRectPayload(nextFrame.Payload, out var rx, out var ry, out _, out _, out var patchJpeg))
+                        {
+                            using var patch = SkiaSharp.SKBitmap.Decode(patchJpeg);
+                            if (patch is not null)
+                            {
+                                var bgra = CompositeDeltaPatchOffUi(nextFrame.Width, nextFrame.Height, rx, ry, patch);
+                                if (bgra is not null)
+                                {
+                                    var w = nextFrame.Width;
+                                    var h = nextFrame.Height;
+                                    Dispatcher.UIThread.Post(() => BlitBgraToCanvas(w, h, bgra));
+                                }
+                            }
+                        }
                     }
                     else
                     {
                         var bgra = FrameCodec.DecompressBgra(nextFrame.Payload, nextFrame.Width * nextFrame.Height * 4);
-                        Dispatcher.UIThread.Post(() =>
-                        {
-                            _frameWidth = Math.Max(1, nextFrame.Width);
-                            _frameHeight = Math.Max(1, nextFrame.Height);
-                            if (_reusableBgra is null || _reusableBgra.PixelSize.Width != nextFrame.Width || _reusableBgra.PixelSize.Height != nextFrame.Height)
-                            {
-                                _reusableBgra?.Dispose();
-                                _reusableBgra = new WriteableBitmap(new PixelSize(nextFrame.Width, nextFrame.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-                                RemoteCanvas.Source = _reusableBgra;
-                            }
-                            using (var fb = _reusableBgra.Lock())
-                                Marshal.Copy(bgra, 0, fb.Address, Math.Min(bgra.Length, fb.RowBytes * fb.Size.Height));
-                            RemoteCanvas.InvalidateVisual();
-                        });
+                        var w = nextFrame.Width;
+                        var h = nextFrame.Height;
+                        Dispatcher.UIThread.Post(() => BlitBgraToCanvas(w, h, bgra));
                     }
                 }
             }
@@ -325,11 +352,48 @@ public partial class MobileShellView : UserControl
         _ => $"{bytesPerSec} B/s"
     };
 
+    private byte[] CompositeFullFrameOffUi(SkiaSharp.SKBitmap decoded)
+    {
+        if (_compositeCanvas is null || _compositeCanvas.Width != decoded.Width || _compositeCanvas.Height != decoded.Height)
+        {
+            _compositeCanvas?.Dispose();
+            _compositeCanvas = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(decoded.Width, decoded.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+        }
+        using (var canvas = new SkiaSharp.SKCanvas(_compositeCanvas))
+            canvas.DrawBitmap(decoded, 0, 0);
+        return _compositeCanvas.Bytes;
+    }
+
+    private byte[]? CompositeDeltaPatchOffUi(int fullW, int fullH, int rx, int ry, SkiaSharp.SKBitmap patch)
+    {
+        if (_compositeCanvas is null || _compositeCanvas.Width != fullW || _compositeCanvas.Height != fullH)
+            return null;
+        using (var canvas = new SkiaSharp.SKCanvas(_compositeCanvas))
+            canvas.DrawBitmap(patch, rx, ry);
+        return _compositeCanvas.Bytes;
+    }
+
+    private void BlitBgraToCanvas(int width, int height, byte[] bgra)
+    {
+        _frameWidth = Math.Max(1, width);
+        _frameHeight = Math.Max(1, height);
+        if (_reusableBgra is null || _reusableBgra.PixelSize.Width != width || _reusableBgra.PixelSize.Height != height)
+        {
+            _reusableBgra?.Dispose();
+            _reusableBgra = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+            RemoteCanvas.Source = _reusableBgra;
+        }
+        using (var fb = _reusableBgra.Lock())
+            Marshal.Copy(bgra, 0, fb.Address, Math.Min(bgra.Length, fb.RowBytes * fb.Size.Height));
+        RemoteCanvas.InvalidateVisual();
+    }
+
     private void DisposeBitmaps()
     {
         RemoteCanvas.Source = null;
         _decodedBitmap?.Dispose(); _decodedBitmap = null;
         _reusableBgra?.Dispose(); _reusableBgra = null;
+        _compositeCanvas?.Dispose(); _compositeCanvas = null;
     }
 
     private void ToggleControl_Click(object? s, RoutedEventArgs e)
@@ -583,6 +647,46 @@ public partial class MobileShellView : UserControl
         if (!_allowControl || string.IsNullOrEmpty(text)) return;
         await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.TextInput, Text: text));
         ImeTextBox.Text = "";
+    }
+
+    private async void SyncClipboard_Click(object? s, RoutedEventArgs e)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.Clipboard is not { } cb) return;
+            var text = await Avalonia.Input.Platform.ClipboardExtensions.TryGetTextAsync(cb);
+            if (string.IsNullOrEmpty(text))
+            {
+                ViewerMetricsText.Text = "手机剪贴板为空";
+                return;
+            }
+            await _client.SendClipboardAsync(text);
+            ViewerMetricsText.Text = "已同步剪贴板到电脑（E2EE）";
+        }
+        catch (Exception ex) { ViewerMetricsText.Text = $"剪贴板同步失败: {ex.Message}"; }
+    }
+
+    private async void SendFile_Click(object? s, RoutedEventArgs e)
+    {
+        try
+        {
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } sp) return;
+            var files = await sp.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "选择要发送到电脑的文件（最大 50 MB）", AllowMultiple = false });
+            if (files.Count == 0) return;
+            var file = files[0];
+            var tmpDir = Path.Combine(Path.GetTempPath(), "pt-send");
+            Directory.CreateDirectory(tmpDir);
+            var safeName = Path.GetFileName(file.Name);
+            var tmpPath = Path.Combine(tmpDir, string.IsNullOrWhiteSpace(safeName) ? "upload.bin" : safeName);
+            await using (var src = await file.OpenReadAsync())
+            await using (var dst = File.Create(tmpPath))
+                await src.CopyToAsync(dst);
+            ViewerMetricsText.Text = $"正在加密发送 {safeName}…";
+            await _client.SendFileAsync(tmpPath);
+            ViewerMetricsText.Text = $"已发送：{safeName}";
+            try { File.Delete(tmpPath); } catch { }
+        }
+        catch (Exception ex) { ViewerMetricsText.Text = $"发送失败: {ex.Message}"; }
     }
 
     private async void RightClick_Click(object? s, RoutedEventArgs e)

@@ -215,4 +215,44 @@ public sealed class ServerHostTests
         Assert.False(ServerRuntimeManager.IsVirtualOrProxyInterface("WLAN", "Intel Wi-Fi 6E AX211", "192.168.31.176"));
         Assert.False(ServerRuntimeManager.IsVirtualOrProxyInterface("eth0", "VirtIO Network Device", "10.0.0.5"));
     }
+
+    [Fact]
+    public void DirtyRegionDetector_And_DeltaRectPayload_RoundTripLocalizedPatch()
+    {
+        var detector = new DirtyRegionDetector();
+        const int w = 640, h = 480;
+        var frameA = new byte[w * h * 4];
+        var first = detector.InspectDirtyRegion(frameA, w, h);
+        Assert.True(first.IsFullFrame);
+
+        var frameB = (byte[])frameA.Clone();
+        // Modify only a small 16x16 patch in the top-left tile
+        for (var y = 4; y < 20; y++)
+            for (var x = 4; x < 20; x++)
+                frameB[(y * w + x) * 4] = 0xFF;
+
+        var delta = detector.InspectDirtyRegion(frameB, w, h);
+        Assert.False(delta.IsFullFrame);
+        Assert.Equal(1, delta.DirtyTiles);
+        Assert.True(delta.Width < w && delta.Height < h);
+
+        var packed = RemoteBinaryFrame.PackDeltaRectPayload(delta.X, delta.Y, delta.Width, delta.Height, [0xFF, 0xD8, 1, 2]);
+        Assert.True(RemoteBinaryFrame.TryUnpackDeltaRectPayload(packed, out var ux, out var uy, out var uw, out var uh, out var jpeg));
+        Assert.Equal(delta.X, ux);
+        Assert.Equal(delta.Y, uy);
+        Assert.Equal(delta.Width, uw);
+        Assert.Equal(delta.Height, uh);
+        Assert.Equal(new byte[] { 0xFF, 0xD8, 1, 2 }, jpeg);
+    }
+
+    [Fact]
+    public void ServiceInstaller_BuildsValidSystemdAndLaunchdTemplates()
+    {
+        var opts = ServerOptions.Parse(["--install-service"], _ => null);
+        Assert.True(opts.InstallService);
+        var unit = ServiceInstaller.BuildLinuxUnit("/opt/pt/PlatformTools.Server", "/opt/pt/server-config.json");
+        Assert.Contains("ExecStart=\"/opt/pt/PlatformTools.Server\" --config \"/opt/pt/server-config.json\"", unit);
+        var plist = ServiceInstaller.BuildMacPlist("/usr/local/bin/PlatformTools.Server", "/etc/pt/server-config.json");
+        Assert.Contains("<string>tools.platform.server</string>", plist);
+    }
 }
