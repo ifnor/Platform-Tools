@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     public MainWindow(bool startMinimized)
     {
         InitializeComponent();
+        var ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.3.22";
+        SidebarVersionText.Text = $"v{ver}";
         _ = new Controls.AdaptiveWindowLayout(this, AdaptiveContent);
         PageHost.Content = _home;
         _home.PublishRequested += (_, _) => Navigate(_publish, PublishButton);

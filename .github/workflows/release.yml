@@ -185,14 +185,29 @@ jobs:
         run: dotnet workload install android
       - name: Build and sign Android APK
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           set -euo pipefail
           mkdir -p artifacts/android-out
           KEYSTORE="$PWD/artifacts/android-release.keystore"
-          keytool -genkeypair -v -keystore "$KEYSTORE" -alias platformtools \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass platformtools-release -keypass platformtools-release \
-            -dname "CN=ifnor, OU=Platform Tools, O=ifnor, L=Internet, C=CN"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-platformtools}"
+            STORE_PASS="${ANDROID_KEYSTORE_PASS:?ANDROID_KEYSTORE_PASS secret is required when ANDROID_KEYSTORE_BASE64 is set}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$STORE_PASS}"
+          else
+            KEY_ALIAS="platformtools"
+            STORE_PASS="platformtools-release"
+            KEY_PASS="platformtools-release"
+            keytool -genkeypair -v -keystore "$KEYSTORE" -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=ifnor, OU=Platform Tools, O=ifnor, L=Internet, C=CN"
+          fi
           dotnet publish src/PlatformTools.Android/PlatformTools.Android.csproj \
             -c Release -f net10.0-android \
             -p:Version="$VERSION" \
@@ -200,9 +215,9 @@ jobs:
             -p:AndroidPackageFormat=apk \
             -p:AndroidKeyStore=true \
             -p:AndroidSigningKeyStore="$KEYSTORE" \
-            -p:AndroidSigningKeyAlias=platformtools \
-            -p:AndroidSigningKeyPass=platformtools-release \
-            -p:AndroidSigningStorePass=platformtools-release \
+            -p:AndroidSigningKeyAlias="$KEY_ALIAS" \
+            -p:AndroidSigningKeyPass="$KEY_PASS" \
+            -p:AndroidSigningStorePass="$STORE_PASS" \
             -o artifacts/android-out
           APK=$(find artifacts/android-out -maxdepth 2 -name "*-Signed.apk" | head -n 1)
           if [ -z "$APK" ]; then

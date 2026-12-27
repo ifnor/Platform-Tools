@@ -67,12 +67,28 @@ Open **Publish → Server management → Local FTP service** to run the built-in
 
 ### Self-hosted P2P remote control
 
-Open **Remote** to start an optional built-in WebSocket signaling server (local, Cloudflare temporary URL, or own domain) and pair devices via one-time pairing codes, share codes, or binary AES-256-GCM `.ptlink` files:
+Open **Remote** to start an optional built-in WebSocket signaling server (local, Cloudflare temporary URL, own domain) or connect to your own standalone **`PlatformTools.Server`**, and pair devices via one-time/permanent pairing codes, share codes, or binary AES-256-GCM `.ptlink` files:
 
 - **End-to-end encryption (E2EE)**: Ephemeral ECDH P-256 signed by persistent `DeviceIdentity` + HKDF-SHA256 + AES-256-GCM for frames, input, clipboard, and file transfers.
-- **3-tier automatic transport**: LAN IPv4 / public IPv6 dual-stack direct TCP → RFC 5389 STUN public UDP hole punching → Cloudflare WSS binary relay fallback.
-- **Desktop features**: Dedicated fullscreen viewer window with collapsible HUD, adaptive JPEG quality with RTT backpressure & static-frame skip, multi-monitor switching, Unicode/IME text input, quick shortcuts (`Win+D`, `Alt+Tab`, Task Manager), opt-in clipboard sync, drag-and-drop E2EE file transfer, heartbeat keep-alive, and seamless `session_resume` on transient disconnects.
+- **3-tier automatic transport + Direct P2P control**: LAN IPv4 / public IPv6 dual-stack direct TCP → RFC 5389 STUN public UDP hole punching → WSS binary relay fallback, with Direct P2P `PTMA`/`PTMI` frame ACKs and input events.
+- **Bandwidth-efficient delta streaming**: 8×8 dirty-region bounding-box delta JPEG frames (`jpeg-rect`), motion/still crispness separation, and adaptive RTT resolution scaling.
+- **Desktop features**: Dedicated fullscreen viewer window with collapsible HUD (live FPS/kbps/RTT), multi-monitor switching, saved quick-connect peers, Unicode/IME text input, quick shortcuts (`Win+D`, `Alt+Tab`, Task Manager), opt-in clipboard sync, drag-and-drop E2EE file transfer, unattended access, and seamless `session_resume`.
 - **System tray**: Minimizes to the system tray while tunnels, FTP, or remote sessions are active.
+
+### Standalone cross-platform server (`PlatformTools.Server`)
+
+Deploy your own low-latency P2P signaling, RFC 5389 STUN, and E2EE relay node on **Windows (x64/arm64)**, **Linux (x64/arm64)**, **macOS (Intel/Apple Silicon)**, or **Docker** — zero runtime dependencies:
+
+- **Built-in modern Web Management UI** (`http://<server-ip>:9090/`): light/dark themes, live relay throughput sparkline, multi-endpoint copy (custom domain, public IPv4/IPv6, physical LAN NICs with virtual NIC folding), real-time event log, per-session bandwidth cap, and hot-reloadable persistent `server-config.json`.
+- **One-command startup service**: `PlatformTools.Server --install-service` / `--uninstall-service` (Windows Scheduled Task, Linux `systemd`, macOS `launchd`). See [deploy/README.md](deploy/README.md).
+
+### Android client (Material 3)
+
+Ships as `PlatformTools-<version>-android-arm64.apk`:
+
+- **Native edge-to-edge Material 3 UI**: floating pill navigation dock, light/dark/system theme persistence, connecting/waiting-for-host fingerprint dialog, haptic feedback, and Snackbars.
+- **Full remote control**: pinch-to-zoom & two-finger pan, direct-touch & trackpad modes (two-finger vertical swipe scroll, long-press & two-finger tap right-click), live FPS/throughput/latency HUD, E2EE bidirectional clipboard sync, E2EE file transfer, quick-connect saved peers, and foreground auto-resume.
+- **Phone LAN FTP & `.ptlink` + Self-updater**: share phone folders over LAN FTP with one-tap copyable IPs, import `.ptlink` files, and update directly from GitHub Releases with SHA256 verification.
 
 ### Connecting SSH, RDP, SMB and TCP services
 

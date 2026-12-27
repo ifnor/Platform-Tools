@@ -74,12 +74,28 @@ CLI 支持 `service --type ssh --action status|install|start|stop`。安装/启�
 
 ### 自建 P2P 远程控制
 
-进入 **远程控制**，可按需在本机一键开启内置信令服务（仅本地 / CF 临时域名 / CF 自有域名），通过一次性配对码、一键分享码或二进制 AES-256-GCM `.ptlink` 文件发起连接：
+进入 **远程控制**，可按需在本机一键开启内置信令服务（仅本地 / CF 临时域名 / CF 自有域名），或直接连接你自建的独立 **`PlatformTools.Server`**，通过一次性/长期配对码、一键分享码或二进制 AES-256-GCM `.ptlink` 文件发起连接：
 
 - **端到端加密（E2EE）**：每会话临时 ECDH P-256 密钥由持久化 `DeviceIdentity` 签名防中间人，AES-256-GCM 加密画面帧、键鼠输入、剪贴板与文件传输。
-- **三级自动直连与兜底**：局域网 IPv4 / 公网 IPv6 双栈直连 → RFC 5389 STUN 公网 UDP 打洞直连 → CF WSS 二进制中继无缝回退。
-- **桌面控制体验**：独立全屏远程窗口与可折叠 HUD、RTT 背压自适应画质与静态帧跳过、多显示器切换、中文/Unicode 输入法透传、快捷组合键（`Win+D` / `Alt+Tab` / 任务管理器）、可选剪贴板加密同步、拖拽文件加密传输、心跳保活与闪断无感恢复会话（`session_resume`）。
+- **三级自动直连 + 直连低延迟控制**：局域网 IPv4 / 公网 IPv6 双栈直连 → RFC 5389 STUN 公网 UDP 打洞直连 → WSS 二进制中继无缝回退；直连时帧确认（ACK）与键鼠事件直走 P2P 通道，局域网延迟低至 10–30 ms。
+- **脏矩形增量帧与动静分离画质**：8×8 区域局部增量 JPEG 编码（`jpeg-rect`）结合中继动静分离画质，日常操作带宽直降 70%–90%。
+- **桌面控制体验**：独立全屏远程窗口与可折叠 HUD（实时 FPS/速率/延迟）、多显示器切换、常用设备一键直连、中文/Unicode 输入法透传、快捷组合键（`Win+D` / `Alt+Tab` / 任务管理器）、剪贴板加密同步、拖拽文件加密传输、无人值守模式与闪断无感恢复会话（`session_resume`）。
 - **系统托盘后台常驻**：有隧道、FTP 或远程会话运行时关闭主窗口自动最小化到系统托盘，右键托盘可恢复窗口或一键停止并退出。
+
+### 独立跨平台自建服务端（`PlatformTools.Server`）
+
+提供 **Windows（x64/arm64）**、**Linux（x64/arm64）**、**macOS（Intel/Apple Silicon）** 单文件零依赖可执行程序及 **Docker** 部署方案，集信令握手、内置 RFC 5389 STUN（UDP 3478）与 E2EE 加密中继于一体：
+
+- **内置现代 Web 控制台**（`http://<服务器IP>:9090/`）：浅/深色主题、实时中继速率波形图、多地址一键复制（自定义域名 / 公网 IPv4 & IPv6 / 物理局域网网卡，自动折叠虚拟网卡）、实时事件日志流、单会话中继带宽上限与 `server-config.json` 配置热生效。
+- **一键注册开机自启**：`PlatformTools.Server --install-service` / `--uninstall-service`（支持 Windows 计划任务、Linux `systemd`、macOS `launchd`）。详见 [deploy/README.md](deploy/README.md)。
+
+### Android 客户端（Material 3）
+
+发布包为 `PlatformTools-<版本>-android-arm64.apk`：
+
+- **原生全面屏 Material 3 界面**：悬浮胶囊底栏与小横杠安全区自适应、浅/深/跟随系统主题持久化、连接/等待确认安全指纹弹窗、原生触感震动与 Snackbar 提示。
+- **完整移动远控体验**：双指缩放和平移、直触与触控板模式（双指上下滑动滚轮、长按/双指轻点右键）、实时 FPS/速率/延迟/分辨率悬浮条、E2EE 双向剪贴板同步、E2EE 文件互传、常用设备一键直连与切回前台自动恢复会话。
+- **手机局域网 FTP、`.ptlink` 与在线自更新**：支持一键开启手机目录局域网 FTP（多 IP 点按复制）、导入 `.ptlink` 与 GitHub Releases SHA256 校验自更新。
 
 ### 连接 SSH、RDP、SMB 和 TCP
 

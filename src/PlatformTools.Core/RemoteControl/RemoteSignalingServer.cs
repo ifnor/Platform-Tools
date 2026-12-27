@@ -19,13 +19,15 @@ namespace PlatformTools.Core.RemoteControl;
 
 public sealed record SignalingDeviceSnapshot(string DeviceId, DateTimeOffset LastHeartbeatUtc);
 public sealed record SignalingSessionSnapshot(string SessionId, string HostDeviceId, string ControllerDeviceId, bool Authorized, DateTimeOffset ExpiresAtUtc, long RelayedBytes);
+public sealed record SignalingEventEntry(DateTimeOffset TimestampUtc, string Level, string Kind, string Detail);
 public sealed record SignalingServerSnapshot(
     int DeviceCount,
     int ActiveSessionCount,
     int PairingCodeCount,
     long TotalRelayedBytes,
     SignalingDeviceSnapshot[] Devices,
-    SignalingSessionSnapshot[] Sessions);
+    SignalingSessionSnapshot[] Sessions,
+    SignalingEventEntry[]? RecentEvents = null);
 
 /// <summary>
 /// Self-hosted WebSocket signaling server for P2P remote control.
@@ -42,6 +44,13 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
     private readonly ConcurrentDictionary<string, PairingTicket> _pairings = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RelaySession> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, FailedAttemptTracker> _failedPairings = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentQueue<SignalingEventEntry> _events = new();
+
+    private void RecordEvent(string level, string kind, string detail)
+    {
+        _events.Enqueue(new SignalingEventEntry(DateTimeOffset.UtcNow, level, kind, detail));
+        while (_events.Count > 50 && _events.TryDequeue(out _)) { }
+    }
 
     public RemoteSignalingServer(string? accessToken = null)
     {
@@ -77,7 +86,9 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             .Where(s => !s.Revoked)
             .Select(s => new SignalingSessionSnapshot(s.SessionId, s.HostDeviceId, s.ControllerDeviceId, s.Authorized, s.ExpiresAt, Interlocked.Read(ref s.RelayedBytes)))
             .ToArray();
-        return new SignalingServerSnapshot(devices.Length, sessions.Length, _pairings.Count, TotalRelayedBytes, devices, sessions);
+        var events = _events.ToArray();
+        Array.Reverse(events);
+        return new SignalingServerSnapshot(devices.Length, sessions.Length, _pairings.Count, TotalRelayedBytes, devices, sessions, events);
     }
 
     public async Task<bool> RevokeSessionAsync(string sessionId, string reason = "管理员已断开此会话。")
@@ -173,6 +184,8 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             if (expectedBytes.Length != providedBytes.Length ||
                 !CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
             {
+                var remoteIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+                RecordEvent("warn", "auth_denied", $"401 密钥校验失败 ({remoteIp})");
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 return;
             }
@@ -237,6 +250,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
             if (current is not null)
             {
                 _devices.TryRemove(new KeyValuePair<string, RegisteredDevice>(current.DeviceId, current));
+                RecordEvent("info", "device_offline", $"设备离线 {current.DeviceId[..Math.Min(8, current.DeviceId.Length)]}");
                 await NotifyPeerDisconnectAsync(current.DeviceId);
             }
         }
@@ -289,6 +303,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         }
         var device = new RegisteredDevice(msg.DeviceId, msg.PublicKey, socket, sendGate);
         _devices[msg.DeviceId] = device;
+        RecordEvent("ok", "device_online", $"设备上线 {device.DeviceId[..Math.Min(8, device.DeviceId.Length)]}");
         await SendAsync(device, new SignalingMessage { Type = "registered", DeviceId = device.DeviceId }, ct);
         return device;
     }
@@ -312,6 +327,7 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
                     : Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToUpperInvariant();
                 var expires = permanent ? DateTimeOffset.MaxValue : DateTimeOffset.UtcNow.AddMinutes(5);
                 _pairings[code] = new PairingTicket(code, sender.DeviceId, sender.PublicKey, expires, permanent);
+                RecordEvent("info", "pairing_created", $"{(permanent ? "长期" : "一次性")}配对码 {code} · {sender.DeviceId[..Math.Min(8, sender.DeviceId.Length)]}");
                 await SendAsync(sender, new SignalingMessage { Type = "pairing_created", PairingCode = code, PermanentPairing = permanent }, ct);
                 break;
             }

@@ -508,6 +508,16 @@ internal static class ServerDashboardHtml
           </div>
           <div id="devicesWrap"></div>
         </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">实时事件日志</h2>
+              <div class="card-desc">最近 50 条设备上下线、配对与密钥拦截记录（仅元数据，不含明文内容）</div>
+            </div>
+          </div>
+          <div id="eventsWrap"></div>
+        </div>
       </div>
     </section>
 
@@ -827,6 +837,18 @@ async function refreshStatus() {
         s.devices.map(x => `<tr>
           <td><span class="code-tag">${esc(x.deviceId)}</span></td>
           <td>${new Date(x.lastHeartbeatUtc).toLocaleTimeString()}</td>
+        </tr>`).join('') + '</tbody></table>';
+    }
+    const ew = document.getElementById('eventsWrap');
+    const evs = Array.isArray(s.recentEvents) ? s.recentEvents : [];
+    if (!evs.length) {
+      ew.innerHTML = '<div class="empty-state"><span>暂无事件记录</span></div>';
+    } else {
+      ew.innerHTML = '<table><thead><tr><th>时间</th><th>类型</th><th>详情</th></tr></thead><tbody>' +
+        evs.slice(0, 25).map(ev => `<tr>
+          <td style="white-space:nowrap;font-variant-numeric:tabular-nums">${new Date(ev.timestampUtc).toLocaleTimeString()}</td>
+          <td><span class="chip ${ev.level === 'warn' ? 'amber' : (ev.level === 'ok' ? 'green' : '')}" style="padding:2px 8px;font-size:11px">${esc(ev.kind)}</span></td>
+          <td>${esc(ev.detail)}</td>
         </tr>`).join('') + '</tbody></table>';
     }
   } catch { }

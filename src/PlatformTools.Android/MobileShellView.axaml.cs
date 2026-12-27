@@ -49,6 +49,7 @@ public partial class MobileShellView : UserControl
     private Point _lastPinchMid;
     private readonly Dictionary<int, Point> _activePointers = new();
     private readonly List<(string Url, string Code)> _mobileSavedPeers = new();
+    private string _savedTheme = "system";
     private DateTimeOffset _lastPointerUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _twoFingerStartUtc = DateTimeOffset.MinValue;
     private bool _twoFingerMoved;
@@ -377,6 +378,11 @@ public partial class MobileShellView : UserControl
                 CustomStunBox.Text = s.GetString();
                 _client.CustomStunServer = s.GetString()!.Trim();
             }
+            if (doc.RootElement.TryGetProperty("theme", out var th) && !string.IsNullOrWhiteSpace(th.GetString()))
+            {
+                _savedTheme = th.GetString()!;
+                ApplySavedTheme(_savedTheme);
+            }
             if (doc.RootElement.TryGetProperty("peers", out var peersEl) && peersEl.ValueKind == System.Text.Json.JsonValueKind.Array)
             {
                 _mobileSavedPeers.Clear();
@@ -397,11 +403,11 @@ public partial class MobileShellView : UserControl
     {
         try
         {
-            if (string.IsNullOrWhiteSpace(url)) return;
             var payload = new
             {
-                signalingUrl = url,
+                signalingUrl = string.IsNullOrWhiteSpace(url) ? (SignalingUrlBox.Text ?? "").Trim() : url,
                 customStun = stun,
+                theme = _savedTheme,
                 peers = _mobileSavedPeers.Select(p => new { url = p.Url, code = p.Code }).ToArray()
             };
             File.WriteAllText(MobileSettingsPath, System.Text.Json.JsonSerializer.Serialize(payload));
@@ -683,14 +689,28 @@ public partial class MobileShellView : UserControl
             var pts = _activePointers.Values.Take(2).ToArray();
             var dist = Distance(pts[0], pts[1]);
             var mid = Midpoint(pts[0], pts[1]);
-            if (Math.Abs(dist - _lastPinchDist) > 8 || Distance(mid, _lastPinchMid) > 8)
+            var distDelta = Math.Abs(dist - _lastPinchDist);
+            var dy = mid.Y - _lastPinchMid.Y;
+            if (distDelta > 8 || Distance(mid, _lastPinchMid) > 8)
                 _twoFingerMoved = true;
+
+            // In trackpad mode, parallel vertical two-finger swipe scrolls the remote mouse wheel naturally
+            if (_trackpadMode && _allowControl && distDelta < 8 && Math.Abs(dy) >= 4)
+            {
+                var wheelDelta = Math.Clamp((int)Math.Round(dy * 8), -360, 360);
+                if (wheelDelta != 0)
+                    await _client.SendInputAsync(new RemoteInputEvent(RemoteInputKind.MouseWheel, _cursorX, _cursorY, WheelDelta: wheelDelta));
+                _lastPinchDist = dist;
+                _lastPinchMid = mid;
+                return;
+            }
+
             if (_lastPinchDist > 10 && dist > 10)
             {
                 _zoom = Math.Clamp(_zoom * (dist / _lastPinchDist), 1.0, 4.0);
             }
             _panX += mid.X - _lastPinchMid.X;
-            _panY += mid.Y - _lastPinchMid.Y;
+            _panY += dy;
             _lastPinchDist = dist;
             _lastPinchMid = mid;
             ApplyCanvasTransform();
@@ -1110,17 +1130,32 @@ public partial class MobileShellView : UserControl
     }
 
     // --- Tab 4: Settings & Self-Update ---
-    private void SetThemeUi(ThemeVariant variant, Button activeBtn)
+    private void ApplySavedTheme(string theme)
+    {
+        var (variant, btn) = theme switch
+        {
+            "light" => (ThemeVariant.Light, ThemeLightBtn),
+            "dark" => (ThemeVariant.Dark, ThemeDarkBtn),
+            _ => (ThemeVariant.Default, ThemeSystemBtn)
+        };
+        if (Application.Current is { } a) a.RequestedThemeVariant = variant;
+        foreach (var b in new[] { ThemeLightBtn, ThemeDarkBtn, ThemeSystemBtn })
+            b.Classes.Set("active", ReferenceEquals(b, btn));
+    }
+
+    private void SetThemeUi(string key, ThemeVariant variant, Button activeBtn)
     {
         MainActivity.PerformHapticTick();
+        _savedTheme = key;
         if (Application.Current is { } a) a.RequestedThemeVariant = variant;
         foreach (var btn in new[] { ThemeLightBtn, ThemeDarkBtn, ThemeSystemBtn })
             btn.Classes.Set("active", ReferenceEquals(btn, activeBtn));
+        SaveMobileRemoteSettings((SignalingUrlBox.Text ?? "").Trim(), (CustomStunBox.Text ?? "").Trim());
     }
 
-    private void ThemeSystem_Click(object? s, RoutedEventArgs e) => SetThemeUi(ThemeVariant.Default, ThemeSystemBtn);
-    private void ThemeLight_Click(object? s, RoutedEventArgs e) => SetThemeUi(ThemeVariant.Light, ThemeLightBtn);
-    private void ThemeDark_Click(object? s, RoutedEventArgs e) => SetThemeUi(ThemeVariant.Dark, ThemeDarkBtn);
+    private void ThemeSystem_Click(object? s, RoutedEventArgs e) => SetThemeUi("system", ThemeVariant.Default, ThemeSystemBtn);
+    private void ThemeLight_Click(object? s, RoutedEventArgs e) => SetThemeUi("light", ThemeVariant.Light, ThemeLightBtn);
+    private void ThemeDark_Click(object? s, RoutedEventArgs e) => SetThemeUi("dark", ThemeVariant.Dark, ThemeDarkBtn);
 
     private async void CopyDeviceId_Click(object? s, RoutedEventArgs e)
     {

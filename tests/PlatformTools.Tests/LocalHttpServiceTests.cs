@@ -11,13 +11,33 @@ namespace PlatformTools.Tests;
 
 public sealed class LocalHttpServiceTests : IDisposable
 {
+    private static int _nextTestPort = 41000 + Random.Shared.Next(0, 8000);
     private readonly string _root = Path.Combine(Path.GetTempPath(), "PlatformTools.Tests", Guid.NewGuid().ToString("N"));
     private readonly HttpClient _client = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
-    private PublishedServiceDefinition Definition(bool folder = true) => new()
+    private PublishedServiceDefinition Definition(bool folder = true)
     {
-        Name = "HTTP service", LocalServiceKind = "http", SharedDirectory = folder ? _root : "",
-        LocalAddress = $"http://127.0.0.1:{ClientConnectionService.SuggestAvailablePort()}"
-    };
+        for (var i = 0; i < 32; i++)
+        {
+            var candidate = Interlocked.Increment(ref _nextTestPort);
+            try
+            {
+                using var probe = new TcpListener(IPAddress.Loopback, candidate);
+                probe.Start();
+                probe.Stop();
+                return new()
+                {
+                    Name = "HTTP service", LocalServiceKind = "http", SharedDirectory = folder ? _root : "",
+                    LocalAddress = $"http://127.0.0.1:{candidate}"
+                };
+            }
+            catch (SocketException) { }
+        }
+        return new()
+        {
+            Name = "HTTP service", LocalServiceKind = "http", SharedDirectory = folder ? _root : "",
+            LocalAddress = $"http://127.0.0.1:{ClientConnectionService.SuggestAvailablePort()}"
+        };
+    }
 
     [Fact]
     public async Task ServesUserIndexAndAssets_WithoutGeneratingPagesOrAllowingUploads()
