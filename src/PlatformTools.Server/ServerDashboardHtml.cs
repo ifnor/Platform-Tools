@@ -213,11 +213,12 @@ internal static class ServerDashboardHtml
   }
 
   /* Sparkline */
+  .chart-card { display: flex; flex-direction: column; }
   .chart-wrap {
-    height: 112px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
-    padding: 10px 12px 6px; position: relative; overflow: hidden;
+    flex: 1; min-height: 148px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border);
+    padding: 12px 12px 6px; position: relative; overflow: hidden; display: flex; align-items: flex-end;
   }
-  .chart-wrap svg { width: 100%; height: 100%; display: block; }
+  .chart-wrap svg { width: 100%; height: 100%; min-height: 118px; display: block; }
   .chart-rate {
     position: absolute; top: 10px; right: 12px; font-size: 12px; font-weight: 700;
     color: var(--accent); font-variant-numeric: tabular-nums;
@@ -461,11 +462,11 @@ internal static class ServerDashboardHtml
           </div>
         </div>
 
-        <div class="card">
+        <div class="card chart-card">
           <div class="card-head">
             <div>
               <h2 class="card-title">实时中继吞吐</h2>
-              <div class="card-desc">最近 60 秒加密中继速率曲线</div>
+              <div class="card-desc">最近 60s 加密中继速率</div>
             </div>
           </div>
           <div class="chart-wrap">

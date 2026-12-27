@@ -67,10 +67,15 @@ public partial class RemoteControlView : UserControl
             UpdateSessionUi();
         };
         LoadUnattendedSettings();
+        UnattendedPasscodeBox.IsVisible = UnattendedSwitch.IsChecked == true;
+        SaveUnattendedButton.IsVisible = UnattendedSwitch.IsChecked == true;
         UnattendedSwitch.IsCheckedChanged += (_, _) =>
         {
-            _unattendedPolicy.Enabled = UnattendedSwitch.IsChecked == true;
-            AppSettingsService.Current.Settings.UnattendedAccessEnabled = _unattendedPolicy.Enabled;
+            var enabled = UnattendedSwitch.IsChecked == true;
+            UnattendedPasscodeBox.IsVisible = enabled;
+            SaveUnattendedButton.IsVisible = enabled;
+            _unattendedPolicy.Enabled = enabled;
+            AppSettingsService.Current.Settings.UnattendedAccessEnabled = enabled;
             AppSettingsService.Current.Save();
         };
         ModeBox.SelectionChanged += (_, _) =>
@@ -314,6 +319,7 @@ public partial class RemoteControlView : UserControl
             var (ok, rtt, msg) = await RemoteControlClient.TestSignalingConnectionAsync(SignalingUrlBox.Text ?? "");
             HostStatusText.Text = ok ? $"已连通 · {rtt} ms" : "连接失败";
             HostStatusDot.Fill = new SolidColorBrush(Color.Parse(ok ? "#36B58B" : "#EF4444"));
+            SessionStatusDot.Fill = new SolidColorBrush(Color.Parse(ok ? "#36B58B" : "#EF4444"));
             SessionStatusText.Text = msg;
         }
         finally

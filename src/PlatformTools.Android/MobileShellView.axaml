@@ -35,18 +35,23 @@
               </StackPanel>
 
               <StackPanel Spacing="6">
-                <TextBlock Text="自定义 STUN（可选，留空自动用服务器:3478）" Classes="eyebrow"/>
-                <TextBox x:Name="CustomStunBox" FontFamily="monospace" PlaceholderText="例：1.2.3.4:3478（一般留空即可）"/>
-              </StackPanel>
-
-              <StackPanel Spacing="6">
                 <TextBlock Text="配对码 / 一键分享码" Classes="eyebrow"/>
                 <TextBox x:Name="PairingCodeBox" FontFamily="monospace" FontWeight="SemiBold" PlaceholderText="输入 8 位配对码或直接粘贴分享码"/>
               </StackPanel>
 
-              <StackPanel Spacing="6">
-                <TextBlock Text="无人值守密码（可选）" Classes="eyebrow"/>
-                <TextBox x:Name="UnattendedPassBox" PasswordChar="●" PlaceholderText="如电脑开启无人值守可填写固定密码"/>
+              <Button x:Name="ToggleAdvancedRemoteBtn" Classes="secondary" Padding="12,8" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                      Content="▸ 高级选项（自定义 STUN / 无人值守密码）" Click="ToggleAdvancedRemote_Click"/>
+
+              <StackPanel x:Name="AdvancedRemotePanel" IsVisible="False" Spacing="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="自定义 STUN（可选，留空自动用服务器:3478）" Classes="eyebrow"/>
+                  <TextBox x:Name="CustomStunBox" FontFamily="monospace" PlaceholderText="例：1.2.3.4:3478（一般留空即可）"/>
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Text="无人值守密码（可选）" Classes="eyebrow"/>
+                  <TextBox x:Name="UnattendedPassBox" PasswordChar="●" PlaceholderText="如电脑开启无人值守可填写固定密码"/>
+                </StackPanel>
               </StackPanel>
 
               <Grid ColumnDefinitions="*,10,Auto" Margin="0,4,0,0">

@@ -174,6 +174,14 @@ public partial class MobileShellView : UserControl
     private void NavFtp_Click(object? s, RoutedEventArgs e) => SelectTab(TabFtp, NavFtpBtn);
     private void NavSettings_Click(object? s, RoutedEventArgs e) => SelectTab(TabSettings, NavSettingsBtn);
 
+    private void ToggleAdvancedRemote_Click(object? s, RoutedEventArgs e)
+    {
+        AdvancedRemotePanel.IsVisible = !AdvancedRemotePanel.IsVisible;
+        ToggleAdvancedRemoteBtn.Content = AdvancedRemotePanel.IsVisible
+            ? "▾ 收起高级选项（自定义 STUN / 无人值守密码）"
+            : "▸ 高级选项（自定义 STUN / 无人值守密码）";
+    }
+
     private async void TestSignaling_Click(object? s, RoutedEventArgs e)
     {
         TestSignalingButton.IsEnabled = false;

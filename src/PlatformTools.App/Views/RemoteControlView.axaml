@@ -215,16 +215,21 @@
 
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                 <ToggleSwitch x:Name="UnattendedSwitch" IsChecked="False" OnContent="无人值守已开启" OffContent="无人值守已关闭" VerticalAlignment="Center"/>
-                <TextBox x:Name="UnattendedPasscodeBox" Grid.Column="1" PasswordChar="●" PlaceholderText="固定访问密码（仅保存加盐哈希；控制端输入同样密码可免确认直连）"/>
-                <Button x:Name="SaveUnattendedButton" Grid.Column="2" Classes="secondary" Content="保存密码" Click="SaveUnattended_Click"/>
+                <TextBox x:Name="UnattendedPasscodeBox" Grid.Column="1" IsVisible="False" PasswordChar="●" PlaceholderText="固定访问密码（仅保存加盐哈希；控制端输入同样密码可免确认直连）"/>
+                <Button x:Name="SaveUnattendedButton" Grid.Column="2" IsVisible="False" Classes="secondary" Content="保存密码" Click="SaveUnattended_Click"/>
               </Grid>
             </StackPanel>
           </Border>
         </StackPanel>
       </Border>
 
-      <!-- Subtle Status Bar -->
-      <TextBlock x:Name="SessionStatusText" Classes="muted" TextWrapping="Wrap" FontSize="12" Margin="4,0"/>
+      <!-- Rounded Semantic Status Banner -->
+      <Border x:Name="SessionStatusBanner" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="12" Padding="14,10">
+        <StackPanel Orientation="Horizontal" Spacing="9">
+          <Ellipse x:Name="SessionStatusDot" Width="8" Height="8" Fill="#1677FF" VerticalAlignment="Center"/>
+          <TextBlock x:Name="SessionStatusText" Text="就绪 · 选择信令方式并生成配对码，或直接输入对端配对码连接。" Classes="muted" TextWrapping="Wrap" FontSize="12.5" VerticalAlignment="Center"/>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>
