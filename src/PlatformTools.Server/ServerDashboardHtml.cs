@@ -195,14 +195,21 @@ internal static class ServerDashboardHtml
   .card-title { font-size: 15px; font-weight: 700; margin: 0; }
   .card-desc { font-size: 12.5px; color: var(--muted); margin: 3px 0 0; }
 
-  /* Endpoint Copy Box */
+  /* Endpoint Copy List */
+  .endpoint-list { display: flex; flex-direction: column; gap: 8px; }
   .endpoint-box {
-    display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px;
+    display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px;
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 12px;
   }
+  .ep-tag {
+    flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 7px;
+    background: var(--accent-soft); color: var(--accent); white-space: nowrap;
+  }
+  .ep-tag.public { background: var(--green-soft); color: var(--green); }
+  .ep-tag.local { background: var(--border); color: var(--muted); }
   .endpoint-url {
     flex: 1; font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
-    font-size: 13px; color: var(--accent); overflow-x: auto; white-space: nowrap;
+    font-size: 12.5px; color: var(--text); overflow-x: auto; white-space: nowrap;
   }
 
   /* Sparkline */
@@ -443,12 +450,11 @@ internal static class ServerDashboardHtml
               <div class="card-desc">复制到电脑端或 Android 端「远程控制 → 信令服务地址」即可直接连接</div>
             </div>
           </div>
-          <div class="endpoint-box">
-            <div class="endpoint-url" id="clientWsUrl">—</div>
-            <button class="btn primary sm" onclick="copyWsUrl()">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-              复制
-            </button>
+          <div class="endpoint-list" id="clientEndpointsWrap">
+            <div class="endpoint-box">
+              <div class="endpoint-url" id="clientWsUrl">—</div>
+              <button class="btn primary sm" onclick="copyText(document.getElementById('clientWsUrl').textContent)">复制</button>
+            </div>
           </div>
           <div style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted)">
             <span>配置文件：<code id="cfgPath" class="code-tag">server-config.json</code></span>
@@ -750,7 +756,15 @@ async function refreshStatus() {
     const tp = document.getElementById('tokenPill');
     tp.textContent = d.tokenEnabled ? '密钥保护已开启' : '开放访问';
     tp.className = 'chip ' + (d.tokenEnabled ? 'green' : 'amber');
-    document.getElementById('clientWsUrl').textContent = d.clientWsUrl;
+    const epWrap = document.getElementById('clientEndpointsWrap');
+    const eps = Array.isArray(d.clientEndpoints) && d.clientEndpoints.length
+      ? d.clientEndpoints
+      : [{ kind: 'local', label: '接入地址', url: d.clientWsUrl }];
+    epWrap.innerHTML = eps.map(ep => `<div class="endpoint-box">
+      <span class="ep-tag ${esc(ep.kind)}">${esc(ep.label)}</span>
+      <div class="endpoint-url">${esc(ep.url)}</div>
+      <button class="btn primary sm" onclick="copyText('${esc(ep.url).replace(/'/g, "\\'")}')">复制</button>
+    </div>`).join('');
     document.getElementById('cfgPath').textContent = d.configPath;
     document.getElementById('openWarn').style.display = d.tokenEnabled ? 'none' : 'flex';
     document.getElementById('logoutBtn').style.display = d.tokenEnabled ? 'inline-flex' : 'none';
@@ -843,10 +857,9 @@ function genToken() {
   document.getElementById('accessToken').value = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-function copyWsUrl() {
-  const text = document.getElementById('clientWsUrl').textContent;
+function copyText(text) {
   if (navigator.clipboard) navigator.clipboard.writeText(text);
-  showToast('客户端接入地址已复制到剪贴板');
+  showToast('接入地址已复制到剪贴板');
 }
 
 checkAuthAndBoot();

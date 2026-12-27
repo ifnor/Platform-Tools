@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -23,6 +26,7 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
     private RemoteSignalingServer? _signaling;
     private StunUdpServer? _stun;
     private string _stunStatus = "disabled";
+    private string? _discoveredPublicIpv4;
 
     public ServerRuntimeManager(ServerConfig initialConfig, string configPath, string version)
     {
@@ -45,6 +49,19 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
             await RestartStunCoreAsync();
         }
         finally { _gate.Release(); }
+        _ = DiscoverPublicIpv4BackgroundAsync();
+    }
+
+    private async Task DiscoverPublicIpv4BackgroundAsync()
+    {
+        try
+        {
+            using var udp = new UdpClient(new IPEndPoint(IPAddress.Any, 0));
+            var ep = await StunClient.DiscoverPublicEndpointAsync(udp, timeoutMs: 2500);
+            if (ep is not null && ep.Address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(ep.Address))
+                Volatile.Write(ref _discoveredPublicIpv4, ep.Address.ToString());
+        }
+        catch { }
     }
 
     private async Task StartSignalingCoreAsync(CancellationToken ct)
@@ -109,14 +126,8 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
         {
             if (!IsAuthorized(ctx)) return Results.Unauthorized();
             var snap = _signaling?.GetSnapshot() ?? new SignalingServerSnapshot(0, 0, 0, 0, [], []);
-            var reqHost = string.IsNullOrWhiteSpace(_config.PublicHost)
-                ? (ctx.Request.Host.HasValue ? ctx.Request.Host.Value : $"127.0.0.1:{BoundPort}")
-                : _config.PublicHost;
-            var scheme = _config.UseTlsForShareUrl || ctx.Request.IsHttps ? "wss" : "ws";
-            var tokenSuffix = string.IsNullOrWhiteSpace(_config.AccessToken)
-                ? ""
-                : $"?token={Uri.EscapeDataString(_config.AccessToken)}";
-            var clientWsUrl = $"{scheme}://{reqHost}/ws{tokenSuffix}";
+            var endpoints = BuildClientEndpoints(ctx);
+            var clientWsUrl = endpoints.FirstOrDefault()?.Url ?? $"ws://127.0.0.1:{BoundPort}/ws";
 
             return Results.Ok(new
             {
@@ -130,6 +141,7 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
                 stunStatus = _stunStatus,
                 tokenEnabled = !string.IsNullOrWhiteSpace(_config.AccessToken),
                 clientWsUrl,
+                clientEndpoints = endpoints,
                 configPath = _configPath,
                 snapshot = snap
             });
@@ -244,6 +256,72 @@ internal sealed class ServerRuntimeManager : IAsyncDisposable
         var providedBytes = Encoding.UTF8.GetBytes(provided);
         return expectedBytes.Length == providedBytes.Length &&
                CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+    }
+
+    private sealed record ClientEndpointInfo(string Kind, string Label, string Url);
+
+    private ClientEndpointInfo[] BuildClientEndpoints(HttpContext ctx)
+    {
+        var list = new List<ClientEndpointInfo>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tokenSuffix = string.IsNullOrWhiteSpace(_config.AccessToken)
+            ? ""
+            : $"?token={Uri.EscapeDataString(_config.AccessToken)}";
+        var port = BoundPort;
+
+        void Add(string kind, string label, string url)
+        {
+            if (seen.Add(url)) list.Add(new ClientEndpointInfo(kind, label, url));
+        }
+
+        // 1. User-configured PublicHost (custom domain or reverse proxy)
+        if (!string.IsNullOrWhiteSpace(_config.PublicHost))
+        {
+            var customScheme = _config.UseTlsForShareUrl || ctx.Request.IsHttps ? "wss" : "ws";
+            Add("public", "自定义公网域名", $"{customScheme}://{_config.PublicHost}/ws{tokenSuffix}");
+        }
+
+        // 2. Discovered public IPv4 (via STUN)
+        var pubV4 = Volatile.Read(ref _discoveredPublicIpv4);
+        if (!string.IsNullOrWhiteSpace(pubV4))
+            Add("public", "公网 IPv4", $"ws://{pubV4}:{port}/ws{tokenSuffix}");
+
+        // 3. Network interface LAN IPv4 & Global Unicast IPv6
+        var lanV4 = new List<(string Name, string Ip)>();
+        var pubV6 = new List<(string Name, string Ip)>();
+        try
+        {
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up || ni.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    var addr = ua.Address;
+                    if (addr.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(addr))
+                    {
+                        var ip = addr.ToString();
+                        if (!ip.StartsWith("169.254.", StringComparison.Ordinal))
+                            lanV4.Add((ni.Name, ip));
+                    }
+                    else if (addr.AddressFamily == AddressFamily.InterNetworkV6 && LanDirectTransport.IsGlobalUnicastIpv6(addr))
+                    {
+                        var clean = new IPAddress(addr.GetAddressBytes()).ToString();
+                        pubV6.Add((ni.Name, clean));
+                    }
+                }
+            }
+        }
+        catch { }
+
+        foreach (var (name, ip) in pubV6)
+            Add("public", $"公网 IPv6 · {name}", $"ws://[{ip}]:{port}/ws{tokenSuffix}");
+        foreach (var (name, ip) in lanV4)
+            Add("lan", $"局域网 · {name}", $"ws://{ip}:{port}/ws{tokenSuffix}");
+
+        // 4. Loopback fallback
+        Add("local", "仅本机", $"ws://127.0.0.1:{port}/ws{tokenSuffix}");
+        return list.ToArray();
     }
 
     private static string FormatHost(string addr) =>
