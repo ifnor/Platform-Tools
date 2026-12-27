@@ -1,7 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="PlatformTools.Android.MobileShellView"
-             Background="{DynamicResource M3Surface}">
+             Background="{DynamicResource M3Surface}"
+             Foreground="{DynamicResource M3OnSurface}">
   <Grid>
     <!-- Native Material 3 App Shell -->
     <Grid x:Name="MainShell" RowDefinitions="*,Auto">

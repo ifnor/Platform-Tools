@@ -55,9 +55,6 @@
   <Application.Styles>
     <FluentTheme />
 
-    <Style Selector="TextBlock">
-      <Setter Property="Foreground" Value="{DynamicResource M3OnSurface}"/>
-    </Style>
     <Style Selector="TextBlock.muted">
       <Setter Property="Foreground" Value="{DynamicResource M3OnSurfaceVariant}"/>
     </Style>
@@ -103,6 +100,8 @@
       <Setter Property="CornerRadius" Value="26"/>
       <Setter Property="MinHeight" Value="50"/>
       <Setter Property="Padding" Value="20,12"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
 
     <Style Selector="Button.m3-tonal">
@@ -114,6 +113,8 @@
       <Setter Property="CornerRadius" Value="24"/>
       <Setter Property="MinHeight" Value="44"/>
       <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
 
     <Style Selector="Button.m3-outlined">
@@ -126,6 +127,8 @@
       <Setter Property="CornerRadius" Value="24"/>
       <Setter Property="MinHeight" Value="44"/>
       <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
 
     <Style Selector="Button.m3-error">
@@ -137,6 +140,8 @@
       <Setter Property="CornerRadius" Value="24"/>
       <Setter Property="MinHeight" Value="48"/>
       <Setter Property="Padding" Value="18,12"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
 
     <Style Selector="Button.m3-chip">
@@ -147,6 +152,8 @@
       <Setter Property="Padding" Value="12,8"/>
       <Setter Property="FontSize" Value="12.5"/>
       <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="HorizontalContentAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
 
     <Style Selector="Button.m3-listtile">
@@ -222,9 +229,10 @@
       <Setter Property="BorderBrush" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="1.5"/>
       <Setter Property="CornerRadius" Value="16"/>
-      <Setter Property="Padding" Value="16,13"/>
+      <Setter Property="Padding" Value="16,12"/>
       <Setter Property="MinHeight" Value="52"/>
       <Setter Property="FontSize" Value="15"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
     </Style>
     <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
       <Setter Property="BorderBrush" Value="{DynamicResource M3Primary}"/>

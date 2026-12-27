@@ -43,8 +43,7 @@ public sealed class MainActivity : AvaloniaMainActivity
         if (FilesDir?.AbsolutePath is { Length: > 0 } filesDir)
             System.Environment.SetEnvironmentVariable("PLATFORMTOOLS_DATA_HOME", filesDir);
         base.OnCreate(savedInstanceState);
-        if (Window is { } win)
-            WindowCompat.SetDecorFitsSystemWindows(win, false);
+        ApplyEdgeToEdgeChrome(immersive: false);
         TryDispatchIntent(Intent);
     }
 
@@ -54,51 +53,59 @@ public sealed class MainActivity : AvaloniaMainActivity
         AppResumed?.Invoke(this, EventArgs.Empty);
     }
 
+    private void ApplyEdgeToEdgeChrome(bool immersive)
+    {
+        if (Window is not { } win) return;
+        try
+        {
+            WindowCompat.SetDecorFitsSystemWindows(win, false);
+            var isNight = (Resources?.Configuration?.UiMode & global::Android.Content.Res.UiMode.NightMask) == global::Android.Content.Res.UiMode.NightYes;
+            var bg = immersive
+                ? global::Android.Graphics.Color.ParseColor("#070A0F")
+                : global::Android.Graphics.Color.Transparent;
+            win.DecorView.SetBackgroundColor(bg);
+            var content = FindViewById(global::Android.Resource.Id.Content);
+            if (content is not null)
+            {
+                content.SetBackgroundColor(bg);
+                content.SetPadding(0, 0, 0, 0);
+            }
+#pragma warning disable CA1422
+            win.SetStatusBarColor(global::Android.Graphics.Color.Transparent);
+            win.SetNavigationBarColor(global::Android.Graphics.Color.Transparent);
+            if (immersive)
+                win.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
+            else
+                win.ClearFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
+#pragma warning restore CA1422
+            if (OperatingSystem.IsAndroidVersionAtLeast(29))
+                win.NavigationBarContrastEnforced = false;
+            if (OperatingSystem.IsAndroidVersionAtLeast(28) && win.Attributes is { } attrs)
+            {
+                attrs.LayoutInDisplayCutoutMode = OperatingSystem.IsAndroidVersionAtLeast(30)
+                    ? LayoutInDisplayCutoutMode.Always
+                    : LayoutInDisplayCutoutMode.ShortEdges;
+                win.Attributes = attrs;
+            }
+            var controller = WindowCompat.GetInsetsController(win, win.DecorView);
+            if (controller is not null)
+            {
+                controller.AppearanceLightStatusBars = !immersive && !isNight;
+                controller.AppearanceLightNavigationBars = !immersive && !isNight;
+                controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
+                var types = WindowInsetsCompat.Type.StatusBars() | WindowInsetsCompat.Type.NavigationBars();
+                if (immersive) controller.Hide(types);
+                else controller.Show(types);
+            }
+        }
+        catch { }
+    }
+
     public static void SetImmersiveFullscreen(bool enabled)
     {
         var act = _current;
-        if (act?.Window is not { } win) return;
-        act.RunOnUiThread(() =>
-        {
-            try
-            {
-                WindowCompat.SetDecorFitsSystemWindows(win, !enabled);
-                var bg = enabled
-                    ? global::Android.Graphics.Color.ParseColor("#070A0F")
-                    : global::Android.Graphics.Color.Transparent;
-                win.DecorView.SetBackgroundColor(bg);
-                var content = act.FindViewById(global::Android.Resource.Id.Content);
-                if (content is not null)
-                {
-                    content.SetBackgroundColor(bg);
-                    if (enabled) content.SetPadding(0, 0, 0, 0);
-                }
-#pragma warning disable CA1422
-                win.SetStatusBarColor(global::Android.Graphics.Color.Transparent);
-                win.SetNavigationBarColor(global::Android.Graphics.Color.Transparent);
-                if (enabled)
-                    win.AddFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
-                else
-                    win.ClearFlags(WindowManagerFlags.Fullscreen | WindowManagerFlags.LayoutNoLimits);
-#pragma warning restore CA1422
-                if (OperatingSystem.IsAndroidVersionAtLeast(28) && win.Attributes is { } attrs)
-                {
-                    attrs.LayoutInDisplayCutoutMode = enabled
-                        ? (OperatingSystem.IsAndroidVersionAtLeast(30) ? LayoutInDisplayCutoutMode.Always : LayoutInDisplayCutoutMode.ShortEdges)
-                        : LayoutInDisplayCutoutMode.Default;
-                    win.Attributes = attrs;
-                }
-                var controller = WindowCompat.GetInsetsController(win, win.DecorView);
-                if (controller is not null)
-                {
-                    controller.SystemBarsBehavior = WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
-                    var types = WindowInsetsCompat.Type.StatusBars() | WindowInsetsCompat.Type.NavigationBars();
-                    if (enabled) controller.Hide(types);
-                    else controller.Show(types);
-                }
-            }
-            catch { }
-        });
+        if (act is null) return;
+        act.RunOnUiThread(() => act.ApplyEdgeToEdgeChrome(enabled));
     }
 
     public static void SetLandscape(bool landscape)
