@@ -5,9 +5,9 @@
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ApplicationId>com.ifnor.platformtools</ApplicationId>
-    <ApplicationVersion>3</ApplicationVersion>
-    <ApplicationDisplayVersion>0.3.22</ApplicationDisplayVersion>
-    <Version>0.3.22</Version>
+    <ApplicationVersion>4</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3.23</ApplicationDisplayVersion>
+    <Version>0.3.23</Version>
     <AssemblyName>PlatformTools.Android</AssemblyName>
     <RootNamespace>PlatformTools.Android</RootNamespace>
     <AndroidPackageFormat>apk</AndroidPackageFormat>

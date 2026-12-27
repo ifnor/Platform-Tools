@@ -27,7 +27,7 @@
           <TextBlock Text="简单 · 安全 · 连接世界" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" FontSize="11.5"/>
           <Button x:Name="SidebarVersionButton" Grid.Column="1" Click="Settings_Click" Classes="quiet" Padding="8,3" CornerRadius="10"
                   Background="{DynamicResource SoftBrush}" ToolTip.Tip="查看版本与检查更新">
-            <TextBlock x:Name="SidebarVersionText" Text="v0.3.22" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas, Menlo, monospace" Foreground="{DynamicResource MutedBrush}"/>
+            <TextBlock x:Name="SidebarVersionText" Text="v0.3.23" FontSize="11" FontWeight="SemiBold" FontFamily="Consolas, Menlo, monospace" Foreground="{DynamicResource MutedBrush}"/>
           </Button>
         </Grid>
       </Grid>

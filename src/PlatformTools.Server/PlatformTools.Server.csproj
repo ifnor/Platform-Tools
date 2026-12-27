@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>PlatformTools.Server</AssemblyName>
     <RootNamespace>PlatformTools.Server</RootNamespace>
-    <Version>0.3.22</Version>
+    <Version>0.3.23</Version>
     <Product>Platform Tools Server</Product>
     <Description>Standalone cross-platform P2P signaling, STUN, and E2EE relay server for Platform Tools</Description>
     <PublishSingleFile>true</PublishSingleFile>

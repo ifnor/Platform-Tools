@@ -266,7 +266,7 @@
                 </Border>
                 <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                   <TextBlock Text="应用版本" FontSize="14.5" FontWeight="SemiBold"/>
-                  <TextBlock x:Name="AppVersionText" Text="Platform Tools Android · v0.3.22 · E2EE + P2P" Classes="muted" FontSize="12"/>
+                  <TextBlock x:Name="AppVersionText" Text="Platform Tools Android · v0.3.23 · E2EE + P2P" Classes="muted" FontSize="12"/>
                 </StackPanel>
               </Grid>
             </StackPanel>

@@ -28,7 +28,7 @@ public partial class MainWindow : Window
     public MainWindow(bool startMinimized)
     {
         InitializeComponent();
-        var ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.3.22";
+        var ver = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "0.3.23";
         SidebarVersionText.Text = $"v{ver}";
         _ = new Controls.AdaptiveWindowLayout(this, AdaptiveContent);
         PageHost.Content = _home;
