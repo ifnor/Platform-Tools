@@ -38,7 +38,8 @@ public partial class RemoteControlView : UserControl
         InitializeComponent();
         DeviceIdBadgeText.Text = _client.DeviceId[..Math.Min(8, _client.DeviceId.Length)].ToUpperInvariant();
         AttachedToVisualTree += (_, _) => LocalizationService.Apply(this);
-        ExposureModeBox.SelectionChanged += (_, _) => NamedTunnelPanel.IsVisible = ExposureModeBox.SelectedIndex == 2;
+        ExposureModeBox.SelectionChanged += (_, _) => ApplyExposureModeUi(persist: true);
+        LoadSelfHostedSettings();
         BitrateSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) BitrateValueText.Text = $"{(int)BitrateSlider.Value} kbps"; };
         FpsSlider.PropertyChanged += (_, e) => { if (e.Property == Slider.ValueProperty) FpsValueText.Text = $"{(int)FpsSlider.Value} FPS"; };
         AllowClipboardBox.IsCheckedChanged += (_, _) => UpdateSessionUi();
@@ -261,13 +262,61 @@ public partial class RemoteControlView : UserControl
 
     private void UpdateHostUi()
     {
+        var selfHosted = ExposureModeBox.SelectedIndex == 3;
         var running = _signalingHost.IsRunning;
-        HostStatusText.Text = _signalingHost.StatusText;
-        HostStatusDot.Fill = new SolidColorBrush(Color.Parse(running ? "#36B58B" : "#8396B0"));
-        StartHostButton.IsEnabled = !running;
+        HostStatusText.Text = selfHosted ? "自建独立节点" : _signalingHost.StatusText;
+        HostStatusDot.Fill = new SolidColorBrush(Color.Parse(selfHosted ? "#1677FF" : (running ? "#36B58B" : "#8396B0")));
+        StartHostButton.IsEnabled = !running && !selfHosted;
         StopHostButton.IsEnabled = running;
         CopyHostUrlButton.IsEnabled = running && !string.IsNullOrEmpty(_signalingHost.PublicWebSocketUrl);
-        HostUrlText.Text = running ? _signalingHost.PublicWebSocketUrl : "CF 仅作 WSS 握手入口，启动后自动填入地址";
+        HostUrlText.Text = selfHosted
+            ? "直接连接你的 PlatformTools.Server，无需开启本地 CF 隧道"
+            : (running ? _signalingHost.PublicWebSocketUrl : "CF 仅作 WSS 握手入口，启动后自动填入地址");
+    }
+
+    private void LoadSelfHostedSettings()
+    {
+        var settings = AppSettingsService.Current.Settings;
+        CustomStunBox.Text = settings.CustomStunServer ?? "";
+        _client.CustomStunServer = string.IsNullOrWhiteSpace(settings.CustomStunServer) ? null : settings.CustomStunServer.Trim();
+        if (settings.UseSelfHostedSignaling)
+        {
+            ExposureModeBox.SelectedIndex = 3;
+            if (!string.IsNullOrWhiteSpace(settings.CustomSignalingUrl))
+                SignalingUrlBox.Text = settings.CustomSignalingUrl;
+        }
+        ApplyExposureModeUi(persist: false);
+    }
+
+    private void ApplyExposureModeUi(bool persist)
+    {
+        var idx = ExposureModeBox.SelectedIndex;
+        NamedTunnelPanel.IsVisible = idx == 2;
+        SelfHostedPanel.IsVisible = idx == 3;
+        LocalHostButtonsPanel.IsVisible = idx != 3;
+        if (idx == 3 && !string.IsNullOrWhiteSpace(AppSettingsService.Current.Settings.CustomSignalingUrl))
+            SignalingUrlBox.Text = AppSettingsService.Current.Settings.CustomSignalingUrl;
+        if (persist)
+        {
+            AppSettingsService.Current.Settings.UseSelfHostedSignaling = idx == 3;
+            AppSettingsService.Current.Save();
+        }
+        UpdateHostUi();
+    }
+
+    private void SaveSelfHosted_Click(object? sender, RoutedEventArgs e)
+    {
+        var url = (SignalingUrlBox.Text ?? "").Trim();
+        var stun = (CustomStunBox.Text ?? "").Trim();
+        var settings = AppSettingsService.Current.Settings;
+        settings.UseSelfHostedSignaling = true;
+        settings.CustomSignalingUrl = url;
+        settings.CustomStunServer = stun;
+        AppSettingsService.Current.Save();
+        _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
+        SessionStatusText.Text = string.IsNullOrWhiteSpace(stun)
+            ? "自建服务器配置已保存（UDP 打洞将自动优先尝试服务器 3478 端口）。"
+            : $"自建服务器与 STUN（{stun}）配置已保存。";
     }
 
     private async void StartHost_Click(object? sender, RoutedEventArgs e)
@@ -324,11 +373,32 @@ public partial class RemoteControlView : UserControl
     {
         try
         {
+            SyncSelfHostedBeforeConnect();
             var permanent = PermanentPairingBox.IsChecked == true;
             var preferred = permanent ? ResolvePermanentPairingCode() : null;
             await _client.CreatePairingCodeAsync(SignalingUrlBox.Text ?? "", permanent, preferred);
         }
         catch (Exception ex) { SessionStatusText.Text = ex.Message; }
+    }
+
+    private void SyncSelfHostedBeforeConnect()
+    {
+        var stun = (CustomStunBox.Text ?? "").Trim();
+        _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
+        if (ExposureModeBox.SelectedIndex == 3)
+        {
+            var url = (SignalingUrlBox.Text ?? "").Trim();
+            var settings = AppSettingsService.Current.Settings;
+            if (!string.IsNullOrWhiteSpace(url) &&
+                (!string.Equals(settings.CustomSignalingUrl, url, StringComparison.Ordinal) ||
+                 !string.Equals(settings.CustomStunServer, stun, StringComparison.Ordinal)))
+            {
+                settings.UseSelfHostedSignaling = true;
+                settings.CustomSignalingUrl = url;
+                settings.CustomStunServer = stun;
+                AppSettingsService.Current.Save();
+            }
+        }
     }
 
     private string? ResolvePermanentPairingCode()
@@ -370,6 +440,7 @@ public partial class RemoteControlView : UserControl
                 catch { }
             }
             if (string.IsNullOrWhiteSpace(raw)) { SessionStatusText.Text = "请输入对端配对码或分享码 / Enter pairing or share code."; return; }
+            SyncSelfHostedBeforeConnect();
             var passcode = string.IsNullOrWhiteSpace(UnattendedPasscodeBox.Text) ? null : UnattendedPasscodeBox.Text.Trim();
             await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, BuildPermissions(), passcode);
         }

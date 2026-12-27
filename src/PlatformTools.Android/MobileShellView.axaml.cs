@@ -58,6 +58,14 @@ public partial class MobileShellView : UserControl
         DeviceIdText.Text = _client.DeviceId;
         AppVersionText.Text = $"Platform Tools Android · v{AndroidAppUpdater.CurrentVersion} · E2EE + P2P";
         FtpRootBox.Text = ResolveDefaultFtpDirectory();
+        var savedUrl = AppSettingsService.Current.Settings.CustomSignalingUrl;
+        if (!string.IsNullOrWhiteSpace(savedUrl)) SignalingUrlBox.Text = savedUrl;
+        var savedStun = AppSettingsService.Current.Settings.CustomStunServer;
+        if (!string.IsNullOrWhiteSpace(savedStun))
+        {
+            CustomStunBox.Text = savedStun;
+            _client.CustomStunServer = savedStun.Trim();
+        }
         AttachedToVisualTree += (_, _) =>
         {
             if (TopLevel.GetTopLevel(this)?.InsetsManager is { } insets)
@@ -169,9 +177,19 @@ public partial class MobileShellView : UserControl
                 RemoteStatusText.Text = "请输入配对码或粘贴一键分享码。";
                 return;
             }
+            var url = (SignalingUrlBox.Text ?? "").Trim();
+            var stun = (CustomStunBox.Text ?? "").Trim();
+            _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
+            if (!string.IsNullOrWhiteSpace(url))
+            {
+                var settings = AppSettingsService.Current.Settings;
+                settings.CustomSignalingUrl = url;
+                settings.CustomStunServer = stun;
+                AppSettingsService.Current.Save();
+            }
             var pass = string.IsNullOrWhiteSpace(UnattendedPassBox.Text) ? null : UnattendedPassBox.Text.Trim();
             RemoteStatusText.Text = "正在连接信令服务…";
-            await _client.RequestPairingAsync(SignalingUrlBox.Text ?? "", raw, new RemoteSessionPermissions(AllowControl: true), pass);
+            await _client.RequestPairingAsync(url, raw, new RemoteSessionPermissions(AllowControl: true), pass);
         }
         catch (Exception ex) { RemoteStatusText.Text = ex.Message; }
     }

@@ -128,17 +128,27 @@
               </StackPanel>
             </StackPanel>
 
-            <ComboBox x:Name="ExposureModeBox" Grid.Column="1" SelectedIndex="1" HorizontalAlignment="Right" MinWidth="210" VerticalAlignment="Center">
+            <ComboBox x:Name="ExposureModeBox" Grid.Column="1" SelectedIndex="1" HorizontalAlignment="Right" MinWidth="220" VerticalAlignment="Center">
               <ComboBoxItem Content="仅本地 (127.0.0.1)"/>
               <ComboBoxItem Content="CF 临时域名（无需登录）"/>
               <ComboBoxItem Content="CF 自有域名（需已登录 CF）"/>
+              <ComboBoxItem Content="自建独立服务器 (PlatformTools.Server)"/>
             </ComboBox>
 
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <StackPanel x:Name="LocalHostButtonsPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
               <Button x:Name="StartHostButton" Classes="primary" Content="开启信令服务" Click="StartHost_Click"/>
               <Button x:Name="StopHostButton" Classes="secondary" Content="关闭信令服务" Click="StopHost_Click" IsEnabled="False"/>
               <Button x:Name="CopyHostUrlButton" Classes="quiet" Content="复制地址" Click="CopyHostUrl_Click" IsEnabled="False"/>
             </StackPanel>
+          </Grid>
+
+          <Grid x:Name="SelfHostedPanel" ColumnDefinitions="*,12,Auto" IsVisible="False">
+            <StackPanel Spacing="4">
+              <TextBlock Text="自建 STUN 地址（可选，留空自动优先使用服务器 3478 端口）" Classes="eyebrow"/>
+              <TextBox x:Name="CustomStunBox" FontFamily="Consolas, Menlo, monospace" FontSize="12.5"
+                       PlaceholderText="例如 1.2.3.4:3478 或 relay.example.com:3478（留空自动探测）"/>
+            </StackPanel>
+            <Button x:Name="SaveSelfHostedButton" Grid.Column="2" Classes="primary" Content="保存自建配置" VerticalAlignment="Bottom" Click="SaveSelfHosted_Click"/>
           </Grid>
 
           <Grid x:Name="NamedTunnelPanel" ColumnDefinitions="*,12,*" IsVisible="False">

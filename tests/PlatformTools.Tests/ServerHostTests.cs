@@ -172,4 +172,22 @@ public sealed class ServerHostTests
             if (Directory.Exists(root)) Directory.Delete(root, true);
         }
     }
+
+    [Fact]
+    public void RemoteControlClient_BuildStunServerList_PrioritizesCustomAndSelfHostedStun()
+    {
+        // Explicit custom STUN is placed first
+        var custom = RemoteControlClient.BuildStunServerList(null, "1.2.3.4:3479", "wss://relay.example.com/ws");
+        Assert.NotNull(custom);
+        Assert.Equal("1.2.3.4:3479", custom![0]);
+
+        // Self-hosted signaling URL automatically prepends <host>:3478
+        var auto = RemoteControlClient.BuildStunServerList(null, null, "wss://relay.example.com/ws?token=abc");
+        Assert.NotNull(auto);
+        Assert.Equal("relay.example.com:3478", auto![0]);
+
+        // Loopback & trycloudflare quick tunnels do not inject bogus :3478 STUN
+        Assert.Null(RemoteControlClient.BuildStunServerList(null, null, "ws://127.0.0.1:9090/ws"));
+        Assert.Null(RemoteControlClient.BuildStunServerList(null, null, "wss://foo-bar.trycloudflare.com/ws"));
+    }
 }

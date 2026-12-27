@@ -26,8 +26,13 @@
           <Border Classes="card">
             <StackPanel Spacing="14">
               <StackPanel Spacing="6">
-                <TextBlock Text="信令服务地址" Classes="eyebrow"/>
-                <TextBox x:Name="SignalingUrlBox" Text="ws://192.168.1.100:9090/ws" FontFamily="monospace" PlaceholderText="wss://xxxx.trycloudflare.com/ws"/>
+                <TextBlock Text="信令服务地址（自动记住自建节点）" Classes="eyebrow"/>
+                <TextBox x:Name="SignalingUrlBox" Text="ws://192.168.1.100:9090/ws" FontFamily="monospace" PlaceholderText="ws://你的服务器:9090/ws 或 wss://..."/>
+              </StackPanel>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="自建 STUN 地址（可选，留空自动用服务器:3478）" Classes="eyebrow"/>
+                <TextBox x:Name="CustomStunBox" FontFamily="monospace" PlaceholderText="例如 1.2.3.4:3478（留空自动探测）"/>
               </StackPanel>
 
               <StackPanel Spacing="6">

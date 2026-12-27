@@ -53,6 +53,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
     public ConnectionPathMode ActivePathMode { get; private set; } = ConnectionPathMode.Relayed;
     public string ActivePathDetail { get; private set; } = "中继";
     public string[]? StunServers { get; set; }
+    public string? CustomStunServer { get; set; }
     public string? FileReceiveDirectory { get; set; }
     public string? ResumeToken => _resumeToken;
     public bool IsE2eeReady => _cipher?.IsReady == true;
@@ -550,7 +551,7 @@ public sealed class RemoteControlClient : IAsyncDisposable
                     StateChanged?.Invoke(this, EventArgs.Empty);
                 }
             };
-            var candidates = await udp.StartAndGatherCandidatesAsync(sessionId, fingerprint, StunServers);
+            var candidates = await udp.StartAndGatherCandidatesAsync(sessionId, fingerprint, ResolveStunServers());
             _udpP2p = udp;
             if (candidates.Length > 0)
             {
@@ -568,6 +569,38 @@ public sealed class RemoteControlClient : IAsyncDisposable
             }
         }
         catch { /* UDP hole punching is best-effort; relay remains active. */ }
+    }
+
+    internal string[]? ResolveStunServers() => BuildStunServerList(StunServers, CustomStunServer, _lastSignalingUrl);
+
+    internal static string[]? BuildStunServerList(string[]? explicitServers, string? customStun, string? signalingUrl)
+    {
+        var list = new System.Collections.Generic.List<string>();
+        if (!string.IsNullOrWhiteSpace(customStun))
+        {
+            var trimmed = customStun.Trim();
+            list.Add(trimmed.Contains(':') ? trimmed : $"{trimmed}:3478");
+        }
+        else if (!string.IsNullOrWhiteSpace(signalingUrl) && Uri.TryCreate(signalingUrl.Trim(), UriKind.Absolute, out var uri))
+        {
+            var host = uri.Host;
+            if (!string.IsNullOrWhiteSpace(host) &&
+                !host.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
+                !host.Equals("127.0.0.1", StringComparison.Ordinal) &&
+                !host.Equals("::1", StringComparison.Ordinal) &&
+                !host.EndsWith(".trycloudflare.com", StringComparison.OrdinalIgnoreCase))
+            {
+                var formatted = host.Contains(':') && !host.StartsWith('[') ? $"[{host}]" : host;
+                list.Add($"{formatted}:3478");
+            }
+        }
+
+        if (explicitServers is { Length: > 0 })
+            list.AddRange(explicitServers);
+        else if (list.Count > 0)
+            list.AddRange(StunClient.DefaultStunServers);
+
+        return list.Count > 0 ? System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Distinct(list, StringComparer.OrdinalIgnoreCase)) : null;
     }
 
     private async Task HeartbeatLoopAsync(ClientWebSocket socket, CancellationToken ct)

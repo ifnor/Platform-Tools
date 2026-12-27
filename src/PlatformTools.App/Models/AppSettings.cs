@@ -15,6 +15,9 @@ public sealed class AppSettings
     public string UnattendedPasscodeHash { get; set; } = "";
     public bool PermanentPairingEnabled { get; set; }
     public string PermanentPairingCode { get; set; } = "";
+    public bool UseSelfHostedSignaling { get; set; }
+    public string CustomSignalingUrl { get; set; } = "";
+    public string CustomStunServer { get; set; } = "";
     public List<string> TrustedRemoteDeviceIds { get; set; } = [];
     public List<RecentService> RecentServices { get; set; } = [];
 }
