@@ -8,7 +8,7 @@ internal static class Program
     private static string VersionString =>
         Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion?.Split('+')[0]
         ?? Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)
-        ?? "0.3.21";
+        ?? "0.3.22";
 
     public static async Task<int> Main(string[] args)
     {

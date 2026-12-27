@@ -349,7 +349,7 @@ internal static class ServerDashboardHtml
       </div>
       <div>
         <div class="brand-title">PlatformTools</div>
-        <div class="brand-sub" id="asideVersion">Server · v0.3.21</div>
+        <div class="brand-sub" id="asideVersion">Server · v0.3.22</div>
       </div>
     </div>
 
