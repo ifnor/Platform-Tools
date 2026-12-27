@@ -337,6 +337,37 @@
           </Button>
         </Grid>
       </Border>
+      <!-- Native Material 3 Connecting / Waiting-for-Host Modal Overlay -->
+      <Grid x:Name="ConnectingOverlay" IsVisible="False" Background="#99000000">
+        <Border VerticalAlignment="Center" HorizontalAlignment="Stretch" Margin="28,0"
+                Background="{DynamicResource M3SurfaceContainerLow}" CornerRadius="28" Padding="24"
+                BoxShadow="0 16 40 0 #55000000">
+          <StackPanel Spacing="16">
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+              <Border Width="42" Height="42" CornerRadius="21" Background="{DynamicResource M3PrimaryContainer}">
+                <Path Width="20" Height="20" Stretch="Uniform"
+                      Fill="{DynamicResource M3OnPrimaryContainer}"
+                      Data="M4,3 H20 A2,2 0 0 1 22,5 V15 A2,2 0 0 1 20,17 H13 V19 H16 A1,1 0 0 1 16,21 H8 A1,1 0 0 1 8,19 H11 V17 H4 A2,2 0 0 1 2,15 V5 A2,2 0 0 1 4,3 Z M4,5 V15 H20 V5 Z"/>
+              </Border>
+              <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="ConnectingTitleText" Text="正在连接信令服务…" FontSize="17" FontWeight="Bold"/>
+                <TextBlock x:Name="ConnectingSubtitleText" Text="正在与远端节点握手" Classes="muted" FontSize="12.5" TextWrapping="Wrap"/>
+              </StackPanel>
+            </StackPanel>
+
+            <ProgressBar IsIndeterminate="True" Height="5" CornerRadius="3" Foreground="{DynamicResource M3Primary}"/>
+
+            <Border x:Name="ConnectingFingerprintCard" IsVisible="False" Background="{DynamicResource M3PrimaryContainer}" CornerRadius="16" Padding="14,10">
+              <StackPanel Spacing="3">
+                <TextBlock Text="会话安全指纹（请与电脑端核对）" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource M3OnPrimaryContainer}" Opacity="0.8"/>
+                <TextBlock x:Name="ConnectingFingerprintText" FontFamily="monospace" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource M3OnPrimaryContainer}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </Border>
+
+            <Button Classes="m3-error" Content="取消连接" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="StopRemote_Click"/>
+          </StackPanel>
+        </Border>
+      </Grid>
     </Grid>
 
     <!-- Full-Screen Modern Floating-HUD Remote Desktop Viewer Overlay -->

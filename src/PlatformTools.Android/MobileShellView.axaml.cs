@@ -84,10 +84,28 @@ public partial class MobileShellView : UserControl
         _statsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _statsTimer.Tick += (_, _) => UpdateViewerMetrics();
 
-        _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = msg);
-        _client.SessionPending += (_, s) => Dispatcher.UIThread.Post(() => RemoteStatusText.Text = $"指纹 {s.SessionFingerprint} · 等待电脑端确认…");
+        _client.StatusMessage += (_, msg) => Dispatcher.UIThread.Post(() =>
+        {
+            RemoteStatusText.Text = msg;
+            if (ConnectingOverlay.IsVisible && (msg.Contains("失败") || msg.Contains("Invalid") || msg.Contains("expired") || msg.Contains("offline") || msg.Contains("错误")))
+            {
+                ConnectingOverlay.IsVisible = false;
+                ShowSnackbar(msg);
+            }
+        });
+        _client.SessionPending += (_, s) => Dispatcher.UIThread.Post(() =>
+        {
+            RemoteStatusText.Text = $"指纹 {s.SessionFingerprint} · 等待电脑端确认…";
+            ConnectingTitleText.Text = "等待电脑端确认连接";
+            ConnectingSubtitleText.Text = "请在电脑端点击「允许连接」（若电脑开启无人值守将自动通过）";
+            ConnectingFingerprintText.Text = s.SessionFingerprint;
+            ConnectingFingerprintCard.IsVisible = true;
+            ConnectingOverlay.IsVisible = true;
+        });
         _client.SessionAuthorized += (_, s) => Dispatcher.UIThread.Post(() =>
         {
+            ConnectingOverlay.IsVisible = false;
+            ConnectingFingerprintCard.IsVisible = false;
             RemoteStatusText.Text = $"已连接（指纹 {s.SessionFingerprint}）";
             StopRemoteButton.IsEnabled = true;
             StopRemoteButton.IsVisible = true;
@@ -149,6 +167,8 @@ public partial class MobileShellView : UserControl
         _client.SessionEnded += (_, reason) => Dispatcher.UIThread.Post(() =>
         {
             _statsTimer.Stop();
+            ConnectingOverlay.IsVisible = false;
+            ConnectingFingerprintCard.IsVisible = false;
             RemoteViewerOverlay.IsVisible = false;
             ClearValue(BackgroundProperty);
             _isLandscape = false;
@@ -316,11 +336,21 @@ public partial class MobileShellView : UserControl
             _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
             SaveMobileRemoteSettings(url, stun);
             var pass = string.IsNullOrWhiteSpace(UnattendedPassBox.Text) ? null : UnattendedPassBox.Text.Trim();
+            MainActivity.PerformHapticTick();
+            ConnectingTitleText.Text = "正在连接信令服务…";
+            ConnectingSubtitleText.Text = $"目标节点：{url}";
+            ConnectingFingerprintCard.IsVisible = false;
+            ConnectingOverlay.IsVisible = true;
             RemoteStatusText.Text = "正在连接信令服务…";
             await _client.RequestPairingAsync(url, raw, new RemoteSessionPermissions(AllowControl: true), pass);
             RememberMobilePeer(url, raw);
         }
-        catch (Exception ex) { RemoteStatusText.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            ConnectingOverlay.IsVisible = false;
+            RemoteStatusText.Text = ex.Message;
+            ShowSnackbar(ex.Message);
+        }
     }
 
     private static string MobileSettingsPath =>
@@ -411,8 +441,12 @@ public partial class MobileShellView : UserControl
 
     private async void StopRemote_Click(object? s, RoutedEventArgs e)
     {
+        MainActivity.PerformHapticTick();
+        ConnectingOverlay.IsVisible = false;
+        ConnectingFingerprintCard.IsVisible = false;
         await _client.StopSessionAsync("stopped");
         RemoteStatusText.Text = "会话已断开。";
+        ShowSnackbar("已断开远程会话");
     }
 
     private EncodedRemoteFrame? _pendingFrame;
