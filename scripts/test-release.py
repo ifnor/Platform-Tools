@@ -20,11 +20,16 @@ class ReleaseTests(unittest.TestCase):
                 with zipfile.ZipFile(self.root / (prefix + '-portable.zip'), 'w') as z:
                     z.writestr('PlatformTools.exe', b'app')
                     z.writestr('tools/cloudflared.exe', b'tool')
+                with zipfile.ZipFile(self.root / f'PlatformTools-Server-1.2.3-{rid}-portable.zip', 'w') as z:
+                    z.writestr('PlatformTools.Server.exe', b'srv')
             else:
                 with tarfile.open(self.root / (prefix + '-portable.tar.gz'), 'w:gz') as t:
                     for name in ('./PlatformTools', './tools/cloudflared'):
                         info = tarfile.TarInfo(name); info.size = 3
                         t.addfile(info, BytesIO(b'app'))
+                with tarfile.open(self.root / f'PlatformTools-Server-1.2.3-{rid}-portable.tar.gz', 'w:gz') as t:
+                    info = tarfile.TarInfo('./PlatformTools.Server'); info.size = 3
+                    t.addfile(info, BytesIO(b'srv'))
                 for suffix in (('.deb', '.AppImage') if rid.startswith('linux') else ('.dmg',)):
                     (self.root / (prefix + suffix)).write_bytes(b'fixture')
                 if rid.startswith('osx'):
@@ -42,7 +47,7 @@ class ReleaseTests(unittest.TestCase):
         self.temporary.cleanup()
     def test_complete_matrix_writes_checksums(self):
         release.verify('1.2.3', self.root)
-        self.assertEqual(18, len((self.root / 'SHA256SUMS.txt').read_text().splitlines()))
+        self.assertEqual(24, len((self.root / 'SHA256SUMS.txt').read_text().splitlines()))
     def test_missing_platform_blocks_publication(self):
         (self.root / 'PlatformTools-1.2.3-osx-arm64.dmg').unlink()
         with self.assertRaises(ValueError): release.verify('1.2.3', self.root)

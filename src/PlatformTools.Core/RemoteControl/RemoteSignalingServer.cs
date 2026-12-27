@@ -24,13 +24,21 @@ namespace PlatformTools.Core.RemoteControl;
 /// </summary>
 public sealed class RemoteSignalingServer : IAsyncDisposable
 {
+    private readonly string? _accessToken;
     private WebApplication? _app;
     private readonly ConcurrentDictionary<string, RegisteredDevice> _devices = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, PairingTicket> _pairings = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RelaySession> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, FailedAttemptTracker> _failedPairings = new(StringComparer.OrdinalIgnoreCase);
 
+    public RemoteSignalingServer(string? accessToken = null)
+    {
+        _accessToken = string.IsNullOrWhiteSpace(accessToken) ? null : accessToken.Trim();
+    }
+
     public int BoundPort { get; private set; }
+    public int DeviceCount => _devices.Count;
+    public int SessionCount => _sessions.Count;
     public Uri WebSocketUri => new($"ws://127.0.0.1:{BoundPort}/ws");
 
     private sealed record RegisteredDevice(string DeviceId, string PublicKey, WebSocket Socket, SemaphoreSlim SendGate)
@@ -90,6 +98,20 @@ public sealed class RemoteSignalingServer : IAsyncDisposable
         {
             context.Response.StatusCode = 400;
             return;
+        }
+        if (_accessToken is not null)
+        {
+            var provided = context.Request.Query["token"].FirstOrDefault()
+                ?? context.Request.Headers["X-PlatformTools-Token"].FirstOrDefault()
+                ?? "";
+            var expectedBytes = Encoding.UTF8.GetBytes(_accessToken);
+            var providedBytes = Encoding.UTF8.GetBytes(provided);
+            if (expectedBytes.Length != providedBytes.Length ||
+                !CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes))
+            {
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                return;
+            }
         }
         using var socket = await context.WebSockets.AcceptWebSocketAsync();
         RegisteredDevice? current = null;
