@@ -293,6 +293,7 @@ public partial class RemoteControlView : UserControl
         var idx = ExposureModeBox.SelectedIndex;
         NamedTunnelPanel.IsVisible = idx == 2;
         SelfHostedPanel.IsVisible = idx == 3;
+        SelfHostedActionsPanel.IsVisible = idx == 3;
         LocalHostButtonsPanel.IsVisible = idx != 3;
         if (idx == 3 && !string.IsNullOrWhiteSpace(AppSettingsService.Current.Settings.CustomSignalingUrl))
             SignalingUrlBox.Text = AppSettingsService.Current.Settings.CustomSignalingUrl;
@@ -302,6 +303,23 @@ public partial class RemoteControlView : UserControl
             AppSettingsService.Current.Save();
         }
         UpdateHostUi();
+    }
+
+    private async void TestSelfHosted_Click(object? sender, RoutedEventArgs e)
+    {
+        TestSelfHostedButton.IsEnabled = false;
+        SessionStatusText.Text = "正在测试自建节点连通性…";
+        try
+        {
+            var (ok, rtt, msg) = await RemoteControlClient.TestSignalingConnectionAsync(SignalingUrlBox.Text ?? "");
+            HostStatusText.Text = ok ? $"已连通 · {rtt} ms" : "连接失败";
+            HostStatusDot.Fill = new SolidColorBrush(Color.Parse(ok ? "#36B58B" : "#EF4444"));
+            SessionStatusText.Text = msg;
+        }
+        finally
+        {
+            TestSelfHostedButton.IsEnabled = true;
+        }
     }
 
     private void SaveSelfHosted_Click(object? sender, RoutedEventArgs e)

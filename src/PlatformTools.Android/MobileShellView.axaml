@@ -28,11 +28,15 @@
               <StackPanel Spacing="6">
                 <TextBlock Text="信令服务地址（自动记住自建节点）" Classes="eyebrow"/>
                 <TextBox x:Name="SignalingUrlBox" Text="ws://192.168.1.100:9090/ws" FontFamily="monospace" PlaceholderText="ws://你的服务器:9090/ws 或 wss://..."/>
+                <Grid ColumnDefinitions="*,8,*" Margin="0,2,0,0">
+                  <Button x:Name="TestSignalingButton" Classes="secondary" Content="测试连接" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="TestSignaling_Click"/>
+                  <Button x:Name="SaveSignalingButton" Grid.Column="2" Classes="secondary" Content="保存配置" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Click="SaveSignaling_Click"/>
+                </Grid>
               </StackPanel>
 
               <StackPanel Spacing="6">
-                <TextBlock Text="自建 STUN 地址（可选，留空自动用服务器:3478）" Classes="eyebrow"/>
-                <TextBox x:Name="CustomStunBox" FontFamily="monospace" PlaceholderText="例如 1.2.3.4:3478（留空自动探测）"/>
+                <TextBlock Text="自定义 STUN（可选，留空自动用服务器:3478）" Classes="eyebrow"/>
+                <TextBox x:Name="CustomStunBox" FontFamily="monospace" PlaceholderText="例：1.2.3.4:3478（一般留空即可）"/>
               </StackPanel>
 
               <StackPanel Spacing="6">

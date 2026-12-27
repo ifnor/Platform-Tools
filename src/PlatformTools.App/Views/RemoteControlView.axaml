@@ -142,15 +142,6 @@
             </StackPanel>
           </Grid>
 
-          <Grid x:Name="SelfHostedPanel" ColumnDefinitions="*,12,Auto" IsVisible="False">
-            <StackPanel Spacing="4">
-              <TextBlock Text="自建 STUN 地址（可选，留空自动优先使用服务器 3478 端口）" Classes="eyebrow"/>
-              <TextBox x:Name="CustomStunBox" FontFamily="Consolas, Menlo, monospace" FontSize="12.5"
-                       PlaceholderText="例如 1.2.3.4:3478 或 relay.example.com:3478（留空自动探测）"/>
-            </StackPanel>
-            <Button x:Name="SaveSelfHostedButton" Grid.Column="2" Classes="primary" Content="保存自建配置" VerticalAlignment="Bottom" Click="SaveSelfHosted_Click"/>
-          </Grid>
-
           <Grid x:Name="NamedTunnelPanel" ColumnDefinitions="*,12,*" IsVisible="False">
             <StackPanel Spacing="4">
               <TextBlock Text="隧道名称" Classes="eyebrow"/>
@@ -162,11 +153,21 @@
             </StackPanel>
           </Grid>
 
-          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
             <TextBlock Text="信令服务地址" Classes="eyebrow" VerticalAlignment="Center"/>
             <TextBox x:Name="SignalingUrlBox" Grid.Column="1" Text="ws://127.0.0.1:9090/ws"
                      FontFamily="Consolas, Menlo, monospace" FontSize="12.5" Padding="10,7"
-                     PlaceholderText="wss://xxxx.trycloudflare.com/ws"/>
+                     PlaceholderText="ws://你的服务器:9090/ws 或 wss://..."/>
+            <StackPanel x:Name="SelfHostedActionsPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" IsVisible="False">
+              <Button x:Name="TestSelfHostedButton" Classes="secondary" Content="测试连接" Click="TestSelfHosted_Click"/>
+              <Button x:Name="SaveSelfHostedButton" Classes="primary" Content="保存" Click="SaveSelfHosted_Click"/>
+            </StackPanel>
+          </Grid>
+
+          <Grid x:Name="SelfHostedPanel" ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="False">
+            <TextBlock Text="自定义 STUN" Classes="eyebrow" VerticalAlignment="Center"/>
+            <TextBox x:Name="CustomStunBox" Grid.Column="1" FontFamily="Consolas, Menlo, monospace" FontSize="12" Padding="10,6"
+                     PlaceholderText="可选 · 留空自动优先使用服务器 3478 端口（例：1.2.3.4:3478）"/>
           </Grid>
         </StackPanel>
       </Border>

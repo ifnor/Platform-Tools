@@ -144,6 +144,30 @@ public partial class MobileShellView : UserControl
     private void NavFtp_Click(object? s, RoutedEventArgs e) => SelectTab(TabFtp, NavFtpBtn);
     private void NavSettings_Click(object? s, RoutedEventArgs e) => SelectTab(TabSettings, NavSettingsBtn);
 
+    private async void TestSignaling_Click(object? s, RoutedEventArgs e)
+    {
+        TestSignalingButton.IsEnabled = false;
+        RemoteStatusText.Text = "正在测试信令服务器连通性…";
+        try
+        {
+            var (_, _, msg) = await RemoteControlClient.TestSignalingConnectionAsync(SignalingUrlBox.Text ?? "");
+            RemoteStatusText.Text = msg;
+        }
+        finally
+        {
+            TestSignalingButton.IsEnabled = true;
+        }
+    }
+
+    private void SaveSignaling_Click(object? s, RoutedEventArgs e)
+    {
+        var url = (SignalingUrlBox.Text ?? "").Trim();
+        var stun = (CustomStunBox.Text ?? "").Trim();
+        _client.CustomStunServer = string.IsNullOrWhiteSpace(stun) ? null : stun;
+        SaveMobileRemoteSettings(url, stun);
+        RemoteStatusText.Text = "自建信令配置已保存。";
+    }
+
     private async void ConnectRemote_Click(object? s, RoutedEventArgs e) => await ConnectRemoteCoreAsync();
 
     private async Task ConnectRemoteCoreAsync()

@@ -190,4 +190,19 @@ public sealed class ServerHostTests
         Assert.Null(RemoteControlClient.BuildStunServerList(null, null, "ws://127.0.0.1:9090/ws"));
         Assert.Null(RemoteControlClient.BuildStunServerList(null, null, "wss://foo-bar.trycloudflare.com/ws"));
     }
+
+    [Fact]
+    public async Task RemoteControlClient_TestSignalingConnectionAsync_ReportsSuccessAnd401()
+    {
+        await using var server = new RemoteSignalingServer(accessToken: "probe-key");
+        await server.StartAsync(IPAddress.Loopback, 0);
+
+        var bad = await RemoteControlClient.TestSignalingConnectionAsync($"ws://127.0.0.1:{server.BoundPort}/ws");
+        Assert.False(bad.Ok);
+        Assert.Contains("401", bad.Message);
+
+        var ok = await RemoteControlClient.TestSignalingConnectionAsync($"ws://127.0.0.1:{server.BoundPort}/ws?token=probe-key");
+        Assert.True(ok.Ok);
+        Assert.True(ok.RttMs >= 1);
+    }
 }

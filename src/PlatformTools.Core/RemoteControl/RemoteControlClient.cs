@@ -99,6 +99,43 @@ public sealed class RemoteControlClient : IAsyncDisposable
         _identity = DeviceIdentity.LoadOrCreate(secretStore ?? new SecretStore());
     }
 
+    public static async Task<(bool Ok, int RttMs, string Message)> TestSignalingConnectionAsync(string signalingUrl, int timeoutMs = 5000, CancellationToken ct = default)
+    {
+        var trimmed = (signalingUrl ?? "").Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) || (uri.Scheme != "ws" && uri.Scheme != "wss"))
+            return (false, 0, "地址格式不正确，需以 ws:// 或 wss:// 开头。");
+
+        using var socket = new ClientWebSocket();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        linked.CancelAfter(timeoutMs);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            await socket.ConnectAsync(uri, linked.Token);
+            sw.Stop();
+            var rtt = Math.Max(1, (int)sw.ElapsedMilliseconds);
+            try { await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "test", CancellationToken.None); } catch { }
+            return (true, rtt, $"连接成功（{rtt} ms）· 信令节点与密钥均可用。");
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return (false, 0, "连接超时：请检查服务器 IP、端口以及防火墙是否已放行。");
+        }
+        catch (WebSocketException ex)
+        {
+            var msg = ex.Message ?? "";
+            if (msg.Contains("401", StringComparison.OrdinalIgnoreCase))
+                return (false, 0, "连接被拒绝（401）：访问密钥（token）缺失或不正确。");
+            if (uri.Scheme == "wss" && (msg.Contains("SSL", StringComparison.OrdinalIgnoreCase) || msg.Contains("TLS", StringComparison.OrdinalIgnoreCase) || msg.Contains("remote server", StringComparison.OrdinalIgnoreCase)))
+                return (false, 0, "无法建立 WSS 连接：若未配置 HTTPS 反向代理，请将 wss:// 改为 ws://。");
+            return (false, 0, $"连接失败：{msg}");
+        }
+        catch (Exception ex)
+        {
+            return (false, 0, $"连接失败：{ex.Message}");
+        }
+    }
+
     public async Task ConnectSignalingAsync(string signalingUrl, CancellationToken ct = default)
     {
         if (_socket is { State: WebSocketState.Open }) return;
